@@ -1,6 +1,6 @@
 # Open Chat - Real-Time Room-Based Chat Application
 
-A temporary group chat built with **Node.js**, **Express**, and **Socket.IO**. Find a room by name and enter its shared password to join. Messages are encrypted in members' browsers, with consistent light and dark themes on mobile, tablet, and desktop.
+A temporary group chat built with **Cloudflare Workers**, **Durable Objects**, and **native WebSockets** (with a local **Node.js** server). Find a room by name and enter its shared password to join. Messages are encrypted in members' browsers, with consistent light and dark themes on mobile, tablet, and desktop.
 
 ---
 
@@ -66,9 +66,10 @@ A temporary group chat built with **Node.js**, **Express**, and **Socket.IO**. F
 | Layer | Technology |
 |-------|-----------|
 | **Frontend** | HTML5, CSS3, Vanilla JavaScript |
-| **Backend** | Node.js, Express.js |
-| **Real-time** | Socket.IO (WebSocket) |
-| **Deployment** | Render (Cloud Platform) |
+| **Edge Runtime** | Cloudflare Workers + Durable Objects |
+| **Local Server** | Node.js, Express.js |
+| **Real-time** | Native WebSockets (`wss://.../ws`) |
+| **Deployment** | Cloudflare Workers (`chat.harshithp.me`) |
 
 ---
 
@@ -76,10 +77,16 @@ A temporary group chat built with **Node.js**, **Express**, and **Socket.IO**. F
 ```
 anonymous-chat/
 │
-├── uiLayer/                   # Frontend files
+├── src/                       # Shared engine & Cloudflare Worker
+│   ├── chat-engine.mjs        # Room, rate-limit, and relay engine
+│   ├── http-security.mjs      # Origin, host, and CSP header checks
+│   └── worker.mjs             # Cloudflare Worker + ChatCoordinator DO
+│
+├── uiLayer/                   # Frontend static assets
 │   ├── homeView.html          # Main chat interface
 │   ├── design.css             # Shared theme tokens and responsive layout
-│   ├── realtime.js            # Client-side Socket.IO logic
+│   ├── ws-client.js           # Native WebSocket client wrapper
+│   ├── realtime.js            # Client-side chat & room logic
 │   ├── room-crypto.js         # Client-side PBKDF2/HKDF + AES-GCM helpers
 │   └── theme.js               # Theme preference initializer
 │
@@ -87,9 +94,10 @@ anonymous-chat/
 │   ├── server.test.js
 │   └── chat.spec.js
 │
-├── rtrpServer.js              # Express + Socket.IO server
+├── rtrpServer.js              # Local Node.js + Express + ws server
+├── wrangler.jsonc             # Cloudflare Workers + Durable Objects config
 ├── playwright.config.js       # Browser test configuration
-├── package.json               # Dependencies
+├── package.json               # Dependencies & scripts
 ├── package-lock.json
 ├── DESIGN.md
 ├── SECURITY.md
@@ -100,29 +108,28 @@ anonymous-chat/
 
 ## System Architecture
 ```
-┌─────────────┐          HTTP/WebSocket          ┌─────────────┐
-│   Browser   │ ◄──────────────────────────────► │   Node.js   │
-│  (Client)   │                                  │    Server   │
-└─────────────┘                                  └─────────────┘
+┌─────────────┐          HTTP/WebSocket          ┌──────────────────────────┐
+│   Browser   │ ◄──────────────────────────────► │ Cloudflare Worker + DO   │
+│  (Client)   │                                  │ (or local Node.js server)│
+└─────────────┘                                  └──────────────────────────┘
       │                                                 │
-      │  1. HTTP GET (homeView.html)                    │
+      │  1. HTTP GET (/)                                │
       │────────────────────────────────────────────────►│
       │                                                 │
-      │  2. Establish WebSocket Connection              │
+      │  2. Upgrade WebSocket (/ws)                     │
       │◄ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ►│
       │                                                 │
       │  3. Create/Join Room                            │
       │────────────────────────────────────────────────►│
       │                                                 │
-      │  4. Real-time Messages & Updates                │
+      │  4. Real-time Encrypted Messages & Updates      │
       │◄────────────────────────────────────────────────│
 ```
 
 **Key Components:**
-- **Client**: Sends messages, joins rooms, displays UI
-- **Server**: Manages rooms, broadcasts messages, validates actions
-- **Socket.IO**: Maintains persistent WebSocket connections
-- **Room Manager**: Tracks active rooms, users, and metadata
+- **Client (`uiLayer/`)**: Encrypts/decrypts in browser, sends messages, joins rooms, displays UI
+- **Cloudflare Worker (`src/worker.mjs`)**: Serves static assets with CSP/security headers and upgrades `/ws` to `ChatCoordinator`
+- **Durable Object / Node Server**: Runs the shared `ChatEngine` (`src/chat-engine.mjs`) for room membership and ephemeral ciphertext relay
 
 ---
 
@@ -149,21 +156,23 @@ cd anonymous-chat
 npm install
 ```
 
-4. **Start the server:**
+4. **Start locally (Node.js) or with the Cloudflare Workers runtime:**
 ```bash
-npm start
+npm start       # Node.js server on http://localhost:4000
+npm run dev:cf  # Cloudflare Worker + Durable Object via Wrangler
 ```
 
-5. **Open in browser:**
-```
-http://localhost:4000
+5. **Deploy to Cloudflare (`chat.harshithp.me`):**
+```bash
+npx wrangler login
+npm run deploy
 ```
 
-The UI and Socket.IO are served by the same server. For a UI hosted on another origin, set `ALLOWED_ORIGINS` to a comma-separated list of allowed origins, e.g. `ALLOWED_ORIGINS=https://myapp.onrender.com`. Rooms are held in memory and require a single server process; a server restart clears them.
+The UI and `/ws` endpoint are served from the same origin. For a UI hosted on another origin, set `ALLOWED_ORIGINS` to a comma-separated list of allowed origins, e.g. `ALLOWED_ORIGINS=https://chat.harshithp.me`. Rooms exist only while active sockets remain connected.
 
 ### Validation and performance
 
-Run `npm test` for server integration checks, and `npm run test:ui` for the browser suite (Microsoft Edge must be installed, or change the browser channel in `playwright.config.js`). The browser suite covers both themes at 320, 390, and 1440 pixels, private rooms, messages, reconnecting, and bounded message rendering.
+Run `npm test` for server integration checks, `npm run test:ui` for the Playwright browser suite on Node, and `TEST_WORKER=1 npm run test:ui` to run the Playwright suite against `wrangler dev` (Microsoft Edge must be installed, or change the browser channel in `playwright.config.js`). The browser suite covers both themes at 320, 390, and 1440 pixels, private rooms, messages, reconnecting, and bounded message rendering.
 
 Room membership changes send one room summary to lobby subscribers instead of broadcasting all rooms and user lists to every connection. Passwords and encryption keys stay in browsers; the server keeps only temporary room metadata and a join verifier. Typing events are sent only when typing state changes. Room cards are reused. Your messages render immediately and clear the composer without waiting for a network round trip; encryption and delivery confirmation happen in the background. Failed messages retain a retry action, and message IDs prevent duplicate delivery on retries. Incoming messages are decrypted in order and batched per animation frame; the screen retains at most 300 messages. Static CSS and JavaScript support conditional caching for an hour; HTML uses no-store.
 
@@ -173,9 +182,7 @@ Password derivation uses PBKDF2-SHA256 with 600,000 iterations once when creatin
 
 ## Live Demo
 
-**[Try Open Chat Live](https://open-chat-application-ubti.onrender.com)**
-
-> **Note:** Hosted on Render's free tier. Initial load may take 30-60 seconds if the service is idle.
+**[https://chat.harshithp.me](https://chat.harshithp.me)** *(configured for Cloudflare Workers + Durable Objects)*
 
 ---
 
@@ -184,12 +191,12 @@ Password derivation uses PBKDF2-SHA256 with 600,000 iterations once when creatin
 This project demonstrates proficiency in:
 
 - **WebSocket Communication** - Bidirectional real-time data transfer
-- **Event-Driven Architecture** - Socket.IO event handling
+- **Edge State & Hibernation** - Cloudflare Workers + Durable Objects coordination
 - **State Management** - Client-side and server-side synchronization
 - **Responsive Design** - Mobile-first CSS approach
 - **Room-Based Architecture** - Multi-room chat system design
 - **Security Fundamentals** - Password validation, input sanitization
-- **Cloud Deployment** - Auto-deployed on Render via GitHub integration
+- **Cloud Deployment** - Deployed on Cloudflare Workers & Durable Objects (`chat.harshithp.me`)
 - **Git Workflow** - Version control and collaboration
 
 ---
@@ -200,7 +207,7 @@ This project demonstrates proficiency in:
 - Basic input validation to prevent malformed data
 - Controlled room limits to avoid server overload
 - No persistent storage (reduces attack surface)
-- Socket.IO CORS restricted to origins listed in `ALLOWED_ORIGINS`
+- Native WebSocket `/ws` origin and host checks (`ALLOWED_ORIGINS`)
 
 Messages, drafts, queues, and room-key references are cleared on leaving, disconnect, host closure, and page exit. Only the theme preference is saved in browser storage. Room metadata is removed when the host leaves or the server restarts.
 
@@ -212,10 +219,10 @@ Room members can still copy, screenshot, or record what they read. Weak password
 
 - **Private Direct Messaging**: One-to-one conversations using `socket.to(targetSocketId).emit()`. Leverages existing Socket.IO infrastructure
 - **Message Reactions & Emojis**: Per-message emoji reactions stored in room state and broadcast on interaction
-- **File and Image Sharing**: Base64 encoding for small files over Socket.IO, or multipart HTTP upload for larger assets
+- **File and Image Sharing**: Base64 encoding for small files over WebSockets, or chunked upload
 - **Room Moderation Tools**: Owner can kick users, set message rate limits, and transfer ownership
 - **Enhanced Room Discovery**: Search filters, sorting by activity, and room categories
-- **Horizontal Scalability**: Socket.IO Redis Adapter to synchronize events across multiple server instances behind a load balancer
+- **Multi-Shard Rooms**: Route individual rooms to per-room Durable Objects while keeping lobby summaries coordinated
 
 > **Design note**: This project intentionally avoids persistent databases and user authentication. Rooms exist only while users are active, and all data disappears on disconnect.
 
@@ -261,8 +268,7 @@ This project is licensed under the **MIT License**. See the [LICENSE](LICENSE) f
 
 ## Acknowledgments
 
-- Socket.IO documentation and community
-- Render for free hosting services
+- Cloudflare Workers & Durable Objects documentation
 - Open-source contributors and testers
 
 ---

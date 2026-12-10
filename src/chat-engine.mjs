@@ -1,0 +1,432 @@
+const MAX_PAYLOAD_BYTES = 16 * 1024;
+const MAX_ROOMS = 101;
+const MAX_SENT_IDS = 300;
+const CLIENT_ID_RE = /^[a-zA-Z0-9_-]{1,80}$/;
+
+function clean(value, min, max) {
+  return typeof value === 'string' && value.trim().length >= min && value.trim().length <= max
+    ? value.trim()
+    : null;
+}
+
+function decodeBase64Exact(value, min, max = min) {
+  if (typeof value !== 'string' || value.length > 8100) return null;
+  if (value.length % 4 !== 0 || !/^[A-Za-z0-9+/]*={0,2}$/.test(value)) return null;
+  let raw;
+  try {
+    raw = atob(value);
+  } catch {
+    return null;
+  }
+  if (raw.length < min || raw.length > max) return null;
+  if (btoa(raw) !== value) return null;
+  const bytes = new Uint8Array(raw.length);
+  for (let i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i);
+  return bytes;
+}
+
+function constantTimeEqual(a, b) {
+  if (!a || !b || a.length !== b.length) return false;
+  let diff = 0;
+  for (let i = 0; i < a.length; i++) diff |= a[i] ^ b[i];
+  return diff === 0;
+}
+
+function byteSize(raw) {
+  if (typeof raw === 'string') return new TextEncoder().encode(raw).byteLength;
+  if (raw instanceof ArrayBuffer) return raw.byteLength;
+  if (ArrayBuffer.isView(raw)) return raw.byteLength;
+  return MAX_PAYLOAD_BYTES + 1;
+}
+
+export class ChatEngine {
+  constructor(adapter) {
+    this.adapter = adapter;
+    this.rooms = new Map();
+    this.socketsById = new Map();
+    this.volatile = new WeakMap();
+    this.hydrated = false;
+  }
+
+  ensureHydrated() {
+    if (this.hydrated) return;
+    this.rooms.clear();
+    this.socketsById.clear();
+    const list = [];
+    for (const ws of this.adapter.getSockets()) {
+      const att = this.adapter.getAttachment(ws);
+      if (!att?.id) continue;
+      this.socketsById.set(att.id, ws);
+      list.push({ ws, att });
+      if (att.ownerRoom) {
+        this.rooms.set(att.ownerRoom.id, {
+          ...att.ownerRoom,
+          ownerId: att.id,
+          users: [],
+          typing: new Map(),
+        });
+      }
+    }
+    for (const { ws, att } of list) {
+      if (!att.roomId) continue;
+      const room = this.rooms.get(att.roomId);
+      if (room) {
+        room.users.push({ id: att.id, username: att.username });
+      } else {
+        this.saveAttachment(ws, { ...att, roomId: null, username: null, ownerRoom: null, lobby: true });
+      }
+    }
+    this.hydrated = true;
+  }
+
+  getAttachment(ws) {
+    return this.adapter.getAttachment(ws);
+  }
+
+  saveAttachment(ws, att) {
+    this.adapter.setAttachment(ws, att);
+  }
+
+  getVolatile(ws) {
+    let state = this.volatile.get(ws);
+    if (!state) {
+      state = {
+        requests: [],
+        messages: [],
+        sentIds: new Map(),
+        packets: [],
+        lists: [],
+        typingEvents: [],
+        listTimer: null,
+      };
+      this.volatile.set(ws, state);
+    }
+    return state;
+  }
+
+  withinLimit(ws, key, limit, duration) {
+    const state = this.getVolatile(ws);
+    const now = Date.now();
+    const recent = state[key].filter(time => now - time < duration);
+    state[key] = recent;
+    if (recent.length >= limit) return false;
+    recent.push(now);
+    return true;
+  }
+
+  sendFrame(ws, type, data, id) {
+    const payload = id !== undefined ? { type, id, data } : { type, data };
+    try {
+      this.adapter.send(ws, JSON.stringify(payload));
+    } catch {
+      // Ignore closed/broken socket writes during teardown.
+    }
+  }
+
+  summary(room) {
+    return {
+      id: room.id,
+      name: room.name,
+      owner: room.owner,
+      isPrivate: true,
+      maxUsers: room.maxUsers,
+      userCount: room.users.length,
+      encryption: { version: 1, salt: room.salt },
+    };
+  }
+
+  details(room) {
+    return { ...this.summary(room), users: room.users };
+  }
+
+  broadcastLobby(type, data) {
+    for (const ws of this.adapter.getSockets()) {
+      const att = this.getAttachment(ws);
+      if (att?.lobby && !att.roomId) this.sendFrame(ws, type, data);
+    }
+  }
+
+  broadcastRoom(room, type, data, excludeId = null) {
+    for (const user of room.users) {
+      if (excludeId && user.id === excludeId) continue;
+      const target = this.socketsById.get(user.id);
+      if (target) this.sendFrame(target, type, data);
+    }
+  }
+
+  publish(room) {
+    this.broadcastLobby('room-changed', this.summary(room));
+  }
+
+  typing(ws, active) {
+    const att = this.getAttachment(ws);
+    const room = att?.roomId ? this.rooms.get(att.roomId) : null;
+    if (!room || room.typing.has(att.id) === active) return;
+    if (active) room.typing.set(att.id, att.username);
+    else room.typing.delete(att.id);
+    this.broadcastRoom(room, 'typing-users', [...room.typing.values()]);
+  }
+
+  lobby(ws) {
+    const att = this.getAttachment(ws);
+    if (!att || att.roomId) return;
+    if (!att.lobby) this.saveAttachment(ws, { ...att, lobby: true });
+    const state = this.getVolatile(ws);
+    if (!this.withinLimit(ws, 'lists', 10, 10000)) {
+      if (!state.listTimer) {
+        const waitMs = Math.max(1, state.lists[0] + 10000 - Date.now());
+        state.listTimer = setTimeout(() => {
+          state.listTimer = null;
+          if (this.socketsById.has(att.id)) this.lobby(ws);
+        }, waitMs);
+      }
+      return;
+    }
+    this.sendFrame(ws, 'rooms-list', [...this.rooms.values()].map(room => this.summary(room)));
+  }
+
+  leave(ws) {
+    const att = this.getAttachment(ws);
+    if (!att) return;
+    const id = att.roomId;
+    const room = id ? this.rooms.get(id) : null;
+    if (!room) {
+      if (att.roomId || att.ownerRoom) {
+        this.saveAttachment(ws, { ...att, roomId: null, username: null, ownerRoom: null });
+      }
+      return;
+    }
+    this.typing(ws, false);
+    const leavingUsername = att.username;
+    this.saveAttachment(ws, { ...att, roomId: null, username: null, ownerRoom: null });
+
+    if (room.ownerId === att.id) {
+      for (const user of room.users) {
+        if (user.id === att.id) continue;
+        const member = this.socketsById.get(user.id);
+        if (!member) continue;
+        const memberAtt = this.getAttachment(member);
+        if (memberAtt) {
+          this.saveAttachment(member, { ...memberAtt, roomId: null, username: null, lobby: false });
+        }
+        this.sendFrame(member, 'room-deleted', id);
+      }
+      this.rooms.delete(id);
+      this.broadcastLobby('room-removed', id);
+    } else {
+      room.users = room.users.filter(user => user.id !== att.id);
+      this.broadcastRoom(room, 'room-message', {
+        type: 'system',
+        text: leavingUsername + ' left the room',
+        timestamp: Date.now(),
+      });
+      this.broadcastRoom(room, 'room-updated', this.details(room));
+      this.publish(room);
+    }
+  }
+
+  join(ws, room, username, ownerRoom = null) {
+    this.leave(ws);
+    const att = this.getAttachment(ws);
+    this.saveAttachment(ws, {
+      ...att,
+      lobby: false,
+      roomId: room.id,
+      username,
+      ownerRoom: ownerRoom ?? att.ownerRoom,
+    });
+    room.users.push({ id: att.id, username });
+    this.sendFrame(ws, 'joined-room', this.details(room));
+    this.broadcastRoom(room, 'room-updated', this.details(room), att.id);
+    this.broadcastRoom(room, 'room-message', {
+      type: 'system',
+      text: username + ' joined the room',
+      timestamp: Date.now(),
+    });
+    this.publish(room);
+  }
+
+  onOpen(ws) {
+    this.ensureHydrated();
+    const id = crypto.randomUUID();
+    this.saveAttachment(ws, { id, lobby: true, roomId: null, username: null, ownerRoom: null });
+    this.socketsById.set(id, ws);
+    this.sendFrame(ws, 'welcome', { id });
+    this.lobby(ws);
+  }
+
+  closeClient(ws, code = 1008, reason = 'Closed') {
+    const state = this.volatile.get(ws);
+    if (state?.listTimer) {
+      clearTimeout(state.listTimer);
+      state.listTimer = null;
+    }
+    try {
+      this.adapter.close(ws, code, reason);
+    } catch {
+      // Ignore already-closed sockets.
+    }
+    this.onClose(ws);
+  }
+
+  onClose(ws) {
+    this.ensureHydrated();
+    const state = this.volatile.get(ws);
+    if (state?.listTimer) {
+      clearTimeout(state.listTimer);
+      state.listTimer = null;
+    }
+    const att = this.getAttachment(ws);
+    if (!att?.id || !this.socketsById.has(att.id)) return;
+    this.leave(ws);
+    this.socketsById.delete(att.id);
+    this.volatile.delete(ws);
+  }
+
+  onMessage(ws, raw) {
+    this.ensureHydrated();
+    if (byteSize(raw) > MAX_PAYLOAD_BYTES) {
+      this.closeClient(ws, 1009, 'Message too large');
+      return;
+    }
+    if (!this.withinLimit(ws, 'packets', 240, 10000)) {
+      this.closeClient(ws, 1008, 'Too many packets');
+      return;
+    }
+    if (typeof raw !== 'string') return;
+    let parsed;
+    try {
+      parsed = JSON.parse(raw);
+    } catch {
+      return;
+    }
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed) || typeof parsed.type !== 'string') return;
+
+    const event = parsed.type;
+    const data = parsed.data;
+    const ackId = typeof parsed.id === 'string' || typeof parsed.id === 'number' ? parsed.id : undefined;
+    const ack = result => {
+      if (ackId !== undefined) this.sendFrame(ws, 'ack', result, ackId);
+    };
+    const fail = error => ack({ error });
+
+    this.adapter.onEvent?.(this.getAttachment(ws)?.id, event, data);
+
+    if (event === 'list-rooms') {
+      this.lobby(ws);
+      return;
+    }
+
+    if (event === 'create-room') {
+      if (!this.withinLimit(ws, 'requests', 15, 10000)) return fail('Too many requests. Try again shortly.');
+      const name = clean(data?.roomName, 2, 30);
+      const owner = clean(data?.owner, 2, 20);
+      const maxUsers = data?.maxUsers;
+      if (!name || !owner) return fail('Use 2–20 characters for your name and 2–30 for the room.');
+      if (!Number.isInteger(maxUsers) || maxUsers < 2 || maxUsers > 100) {
+        return fail('Room capacity must be between 2 and 100.');
+      }
+      if (
+        data.password !== undefined ||
+        data.isPrivate === false ||
+        data.version !== 1 ||
+        !decodeBase64Exact(data.salt, 32) ||
+        !decodeBase64Exact(data.verifier, 32)
+      ) {
+        return fail('Refresh Open Chat to create a password-protected encrypted room.');
+      }
+      if (this.rooms.size >= MAX_ROOMS) return fail('All 101 room slots are in use. Try again later.');
+      const id = name.toLowerCase();
+      if (this.rooms.has(id)) return fail('That room name is already taken.');
+      const att = this.getAttachment(ws);
+      const ownerRoom = { id, name, owner, maxUsers, salt: data.salt, verifier: data.verifier };
+      const room = { ...ownerRoom, ownerId: att.id, users: [], typing: new Map() };
+      this.rooms.set(id, room);
+      this.join(ws, room, owner, ownerRoom);
+      ack({ ok: true });
+      return;
+    }
+
+    if (event === 'join-room') {
+      if (!this.withinLimit(ws, 'requests', 15, 10000)) return fail('Too many requests. Try again shortly.');
+      const att = this.getAttachment(ws);
+      const room = typeof data?.roomId === 'string' ? this.rooms.get(data.roomId) : null;
+      const username = clean(data?.username, 2, 20);
+      if (!room) return fail('This room has closed.');
+      if (att.roomId === room.id) return fail('You are already in this room.');
+      if (!username) return fail('Your name must be between 2 and 20 characters.');
+      if (room.users.some(user => user.username.toLowerCase() === username.toLowerCase())) {
+        return fail('That name is already in this room.');
+      }
+      if (room.users.length >= room.maxUsers) return fail('This room is full.');
+      const suppliedVerifier = decodeBase64Exact(data.verifier, 32);
+      const expectedVerifier = decodeBase64Exact(room.verifier, 32);
+      if (data.password !== undefined || !constantTimeEqual(expectedVerifier, suppliedVerifier)) {
+        return fail('That password is incorrect.');
+      }
+      this.join(ws, room, username);
+      ack({ ok: true });
+      return;
+    }
+
+    if (event === 'leave-room') {
+      this.leave(ws);
+      this.lobby(ws);
+      ack({ ok: true });
+      return;
+    }
+
+    if (event === 'chat-message') {
+      const att = this.getAttachment(ws);
+      if (!att?.roomId) return fail('Join a room before sending messages.');
+      if (
+        !data ||
+        typeof data !== 'object' ||
+        Array.isArray(data) ||
+        data.v !== 1 ||
+        data.text !== undefined ||
+        !decodeBase64Exact(data.iv, 12) ||
+        !decodeBase64Exact(data.ciphertext, 17, 6016)
+      ) {
+        return fail('Only encrypted messages are accepted. Refresh and try again.');
+      }
+      const clientId = data.clientId;
+      if (typeof clientId !== 'string' || !CLIENT_ID_RE.test(clientId)) {
+        return fail('Invalid message identifier.');
+      }
+      const state = this.getVolatile(ws);
+      if (state.sentIds.get(clientId) === att.roomId) {
+        ack({ ok: true });
+        return;
+      }
+      if (!this.withinLimit(ws, 'messages', 60, 10000)) {
+        return fail("You're sending quickly. Wait a moment and try again.");
+      }
+      state.sentIds.set(clientId, att.roomId);
+      if (state.sentIds.size > MAX_SENT_IDS) {
+        state.sentIds.delete(state.sentIds.keys().next().value);
+      }
+      const room = this.rooms.get(att.roomId);
+      if (!room) return fail('This room has closed.');
+      this.broadcastRoom(room, 'room-message', {
+        type: 'user',
+        username: att.username,
+        senderId: att.id,
+        clientId,
+        v: 1,
+        iv: data.iv,
+        ciphertext: data.ciphertext,
+        timestamp: Date.now(),
+      });
+      this.typing(ws, false);
+      ack({ ok: true });
+      return;
+    }
+
+    if (event === 'typing') {
+      if (typeof data === 'boolean' && (!data || this.withinLimit(ws, 'typingEvents', 60, 10000))) {
+        this.typing(ws, data);
+      }
+    }
+  }
+}

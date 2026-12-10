@@ -1,0 +1,36 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "anonymous-chat",
+  "main": "src/worker.mjs",
+  "compatibility_date": "2026-12-08",
+  "assets": {
+    "directory": "uiLayer",
+    "binding": "ASSETS",
+    "run_worker_first": true
+  },
+  "durable_objects": {
+    "bindings": [
+      {
+        "name": "CHAT_COORDINATOR",
+        "class_name": "ChatCoordinator"
+      }
+    ]
+  },
+  "migrations": [
+    {
+      "tag": "v1",
+      "new_sqlite_classes": [
+        "ChatCoordinator"
+      ]
+    }
+  ],
+  "vars": {
+    "ALLOWED_ORIGINS": "https://chat.harshithp.me"
+  },
+  "routes": [
+    {
+      "pattern": "chat.harshithp.me",
+      "custom_domain": true
+    }
+  ]
+}

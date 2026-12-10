@@ -1,0 +1,103 @@
+﻿<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="description" content="A simple place to talk. Create a temporary room or join a conversation on Open Chat.">
+  <meta name="color-scheme" content="light dark">
+  <title>Open Chat</title>
+  <script src="/theme.js?v=1"></script>
+  <link rel="stylesheet" href="/design.css?v=4">
+  <script src="/socket.io/socket.io.js" defer></script>
+  <script src="/room-crypto.js?v=1" defer></script>
+  <script src="/realtime.js?v=5" defer></script>
+</head>
+<body>
+  <svg class="svg-defs" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><defs>
+    <symbol id="i-chat" viewBox="0 0 24 24"><path d="M21 11.5a8.5 8.5 0 0 1-8.5 8.5H4l-3 2V11.5a10 10 0 0 1 20 0Z"/><path d="M7 9h8M7 13h5"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+    <symbol id="i-search" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 4 4"/></symbol>
+    <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/></symbol>
+    <symbol id="i-moon" viewBox="0 0 24 24"><path d="M20.5 13A8.5 8.5 0 0 1 11 3.5 8.5 8.5 0 1 0 20.5 13Z"/></symbol>
+    <symbol id="i-close" viewBox="0 0 24 24"><path d="m6 6 12 12M6 18 18 6"/></symbol>
+    <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v6m0-10v.1"/></symbol>
+    <symbol id="i-trash" viewBox="0 0 24 24"><path d="M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7m4-7v7"/></symbol>
+    <symbol id="i-leave" viewBox="0 0 24 24"><path d="M9 4H4v16h5m0-8h12m-4-4 4 4-4 4"/></symbol>
+    <symbol id="i-send" viewBox="0 0 24 24"><path d="m21 3-7 18-4-7-7-4 18-7ZM10 14 21 3"/></symbol>
+    <symbol id="i-lock" viewBox="0 0 24 24"><rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></symbol>
+    <symbol id="i-users" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3"/><path d="M3 21v-3a6 6 0 0 1 12 0v3m1-16a3 3 0 0 1 0 6m2 3a6 6 0 0 1 3 5v2"/></symbol>
+    <symbol id="i-smile" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M8 14s1.5 2 4 2 4-2 4-2M9 9h.01M15 9h.01"/></symbol>
+  </defs></svg>
+
+  <main id="lobby-view" class="lobby">
+    <div class="lobby-container">
+      <header class="topbar">
+        <a class="brand" href="/" aria-label="Open Chat home"><svg><use href="#i-chat"/></svg><span>Open Chat</span></a>
+        <div class="topbar-actions"><span class="connection-status" role="status">Connecting…</span><button class="icon-btn js-theme-toggle" aria-label="Switch theme"><svg><use href="#i-sun"/></svg></button></div>
+      </header>
+      <section class="lobby-heading" aria-labelledby="lobbyTitle">
+        <h1 id="lobbyTitle">Chat rooms</h1>
+        <p class="lobby-subtitle">Join a room or create one for your group.</p>
+      </section>
+      <div class="lobby-actions">
+        <label class="search-box"><svg aria-hidden="true"><use href="#i-search"/></svg><input type="search" id="searchRooms" placeholder="Search rooms" aria-label="Search rooms" maxlength="30"></label>
+        <button id="createRoomBtn" class="btn-primary" disabled><svg aria-hidden="true"><use href="#i-plus"/></svg>Create room</button>
+      </div>
+      <div class="section-heading"><h2>Available rooms</h2><span id="roomCount" class="muted" aria-live="polite">Connecting…</span></div>
+      <div class="rooms-grid" id="roomsList"></div>
+      <div id="roomsEmpty" class="empty-state"><svg aria-hidden="true"><use href="#i-chat"/></svg><h3 id="emptyTitle">Connecting to Open Chat</h3><p id="emptyText">Your rooms will appear here in a moment.</p><button id="emptyCreateBtn" class="btn-secondary" hidden>Create the first room</button></div>
+      <p class="lobby-note">Find a room, enter its password, and chat. Every room is encrypted and temporary.</p>
+    </div>
+  </main>
+
+  <section id="chat-view" class="chat-view" aria-label="Chat room" hidden>
+    <aside class="sidebar" aria-label="Application"><div class="logo">RTRP</div></aside>
+    <div class="chat-main">
+    <header class="chat-header">
+      <div class="header-text"><h1 id="roomTitle"></h1><p id="roomSubtitle" class="muted"></p></div>
+      <div class="header-actions">
+        <button class="icon-btn js-theme-toggle" aria-label="Switch theme"><svg><use href="#i-sun"/></svg></button>
+        <button id="infoBtn" class="icon-btn" aria-label="Room details" title="Room details"><svg><use href="#i-info"/></svg></button>
+        <button id="clearChatBtn" class="icon-btn" aria-label="Clear messages on this device" title="Clear messages on this device"><svg><use href="#i-trash"/></svg></button>
+        <button id="leaveRoomBtn" class="icon-btn" aria-label="Leave room" title="Leave room"><svg><use href="#i-leave"/></svg></button>
+      </div>
+    </header>
+    <p class="chat-connection connection-status" role="status">Connecting…</p>
+    <div class="chat-scroll"><div id="chat-box" class="chat" role="log" aria-label="Messages" aria-relevant="additions"></div></div>
+    <button id="newMessages" class="new-messages btn-secondary" hidden>New messages ↓</button>
+    <p id="typingIndicator" class="typing-indicator" aria-live="polite"></p>
+    <form id="messageForm" class="input-bar">
+      <button type="button" id="emojiBtn" class="icon-btn" aria-label="Insert emoji" title="Insert emoji"><svg><use href="#i-smile"/></svg></button>
+      <label class="sr-only" for="message-input">Message</label><input id="message-input" placeholder="Type a message…" maxlength="2000" autocomplete="off" disabled>
+      <button id="send-btn" class="btn-primary icon-btn" aria-label="Send message" title="Send message" disabled><svg><use href="#i-send"/></svg></button>
+    </form>
+    </div>
+    <dialog id="infoPanel" aria-labelledby="infoTitle"><div class="dialog-heading"><h2 id="infoTitle">Room info</h2><button class="icon-btn" data-close aria-label="Close"><svg><use href="#i-close"/></svg></button></div><div id="roomInfo"></div><p class="form-note">No saved history. Messages and keys are cleared when your session ends. People in the room can still copy or capture messages. Keep the room password secret.</p></dialog>
+  </section>
+
+  <dialog id="createRoomModal" aria-labelledby="createTitle">
+    <form id="createForm">
+      <div class="dialog-heading"><h2 id="createTitle">Create a room</h2><button type="button" class="icon-btn" data-close aria-label="Close"><svg><use href="#i-close"/></svg></button></div>
+      <p class="dialog-description">People can find your room by name. They need its password to join and read messages.</p>
+      <label for="createUsername">Your name</label><input id="createUsername" name="username" placeholder="Enter your name" minlength="2" maxlength="20" autocomplete="nickname" required>
+      <label for="newRoomName">Room name</label><input id="newRoomName" name="room" placeholder="Give your room a name" minlength="2" maxlength="30" required>
+      <label for="maxUsers">Room capacity <span class="muted">(2–100 people)</span></label><input type="number" id="maxUsers" value="10" min="2" max="100" required>
+      <div id="passwordGroup"><label for="roomPassword">Room password</label><input type="password" id="roomPassword" minlength="12" maxlength="128" autocomplete="off" spellcheck="false" required aria-describedby="passwordHelp"><p id="passwordHelp" class="form-note">Use a unique passphrase of at least 12 characters. Share it only with people you want in the room.</p></div>
+      <p class="form-error" role="alert"></p>
+      <p class="form-note">You're the host. Leaving will close this room for everyone.</p>
+      <button id="confirmCreateRoom" class="btn-primary form-submit">Create room</button>
+    </form>
+  </dialog>
+  <dialog id="joinRoomModal" aria-labelledby="joinTitle">
+    <form id="joinForm">
+      <div class="dialog-heading"><h2 id="joinTitle">Join room</h2><button type="button" class="icon-btn" data-close aria-label="Close"><svg><use href="#i-close"/></svg></button></div>
+      <p id="joinDescription" class="dialog-description"></p>
+      <label for="joinUsername">Your name</label><input id="joinUsername" minlength="2" maxlength="20" autocomplete="nickname" required>
+      <div id="joinPasswordGroup"><label for="joinPassword">Room password</label><input type="password" id="joinPassword" minlength="12" maxlength="128" autocomplete="off" spellcheck="false" required></div>
+      <p class="form-error" role="alert"></p><button id="confirmJoinRoom" class="btn-primary form-submit">Join room</button>
+    </form>
+  </dialog>
+  <dialog id="confirmDialog" aria-labelledby="confirmTitle"><form method="dialog"><h2 id="confirmTitle"></h2><p id="confirmDescription" class="dialog-description"></p><div class="dialog-actions"><button class="btn-secondary" value="cancel" autofocus>Cancel</button><button id="confirmAction" class="btn-primary" value="confirm">Continue</button></div></form></dialog>
+  <p id="notice" class="notice" role="status" hidden></p>
+</body>
+</html>

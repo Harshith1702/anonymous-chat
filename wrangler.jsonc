@@ -6,6 +6,8 @@
   "assets": {
     "directory": "uiLayer",
     "binding": "ASSETS",
+    "html_handling": "none",
+    "not_found_handling": "none",
     "run_worker_first": true
   },
   "durable_objects": {
@@ -25,12 +27,24 @@
     }
   ],
   "vars": {
-    "ALLOWED_ORIGINS": "https://chat.harshithp.me"
+    "ALLOWED_ORIGINS": "https://chat.harshithp.me",
+    "TURNSTILE_SITE_KEY": "0x4AAAAAAGqBahUzhTUWRzkJ",
+    "TURNSTILE_HOSTNAME": "chat.harshithp.me"
   },
   "routes": [
     {
       "pattern": "chat.harshithp.me",
       "custom_domain": true
     }
-  ]
+  ],
+  "env": {
+    "test": {
+      "name": "anonymous-chat-test",
+      "routes": [],
+      "vars": { "ALLOWED_ORIGINS": "http://127.0.0.1:4175", "TURNSTILE_SITE_KEY": "", "TURNSTILE_HOSTNAME": "localhost" },
+      "durable_objects": {
+        "bindings": [{ "name": "CHAT_COORDINATOR", "class_name": "ChatCoordinator" }]
+      }
+    }
+  }
 }

@@ -49,7 +49,7 @@ export function applySecurityHeaders(headers, host, publicOrigin, { isHtml = fal
   headers.set('Strict-Transport-Security', 'max-age=31536000');
   headers.set(
     'Content-Security-Policy',
-    "default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self' " +
+    "default-src 'self'; script-src 'self' https://challenges.cloudflare.com https://static.cloudflareinsights.com; style-src 'self'; frame-src https://challenges.cloudflare.com; connect-src 'self' https://challenges.cloudflare.com https://cloudflareinsights.com " +
       socketSources +
       "; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'"
   );

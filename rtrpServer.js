@@ -33,6 +33,15 @@ function createChatServer({ externalUrl = process.env.RENDER_EXTERNAL_URL, onEve
     })
   );
 
+  app.get('/site-config.json', (_req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({ turnstileSiteKey: '' }); // Local server; production verification is in the Worker.
+  });
+  app.get(['/privacy', '/privacy/'], (_req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.sendFile(path.join(__dirname, 'uiLayer/privacy.html'));
+  });
+
   app.get('/', (_req, res) => {
     res.setHeader('Cache-Control', 'no-store');
     res.sendFile(path.join(__dirname, 'uiLayer/homeView.html'));
@@ -44,6 +53,11 @@ function createChatServer({ externalUrl = process.env.RENDER_EXTERNAL_URL, onEve
       return res.status(403).end('Forbidden origin');
     }
     return res.status(426).end('Expected Upgrade: websocket');
+  });
+
+  app.use((_req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.status(404).sendFile(path.join(__dirname, 'uiLayer/404.html'));
   });
 
   const server = http.createServer(app);

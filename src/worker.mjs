@@ -1,4 +1,5 @@
 import { ChatEngine } from './chat-engine.mjs';
+import { verifyTurnstile } from './turnstile.mjs';
 import {
   applySecurityHeaders,
   isOriginAllowed,
@@ -10,6 +11,7 @@ export class ChatCoordinator {
   constructor(ctx, env) {
     this.ctx = ctx;
     this.env = env;
+    this.verifying = new WeakSet();
     this.engine = new ChatEngine({
       getSockets: () => this.ctx.getWebSockets(),
       getAttachment: ws => ws.deserializeAttachment(),
@@ -31,6 +33,25 @@ export class ChatCoordinator {
   }
 
   async webSocketMessage(ws, message) {
+    if (typeof message === 'string' && message.length <= 32768) {
+      let frame;
+      try { frame = JSON.parse(message); } catch { return; }
+      if (frame && ['create-room', 'join-room'].includes(frame.type)) {
+        const deny = () => this.engine.sendFrame(ws, 'ack', { error: 'Security verification failed. Please try again.' }, frame.id);
+        if (this.verifying.has(ws) || !this.engine.withinLimit(ws, 'challenges', 5, 10000)) return deny();
+        this.verifying.add(ws);
+        try {
+          // Production fails closed if the secret is missing or Cloudflare is unavailable.
+          if (this.env.TURNSTILE_SITE_KEY && !await verifyTurnstile(
+            frame.data?.turnstileToken, this.env.TURNSTILE_SECRET_KEY,
+            this.env.TURNSTILE_HOSTNAME, frame.type
+          )) return deny();
+          if (!this.ctx.getWebSockets().includes(ws)) return;
+          if (frame.data && typeof frame.data === 'object') delete frame.data.turnstileToken;
+          message = JSON.stringify(frame);
+        } finally { this.verifying.delete(ws); }
+      }
+    }
     this.engine.onMessage(ws, message);
   }
 
@@ -54,6 +75,12 @@ export default {
     );
     const url = new URL(request.url);
 
+    if (url.pathname === '/site-config.json' && ['GET', 'HEAD'].includes(request.method)) {
+      return Response.json({ turnstileSiteKey: env.TURNSTILE_SITE_KEY || '' }, {
+        headers: { 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' },
+      });
+    }
+
     if (url.pathname === '/ws') {
       if (request.headers.get('upgrade')?.toLowerCase() !== 'websocket') {
         return new Response('Expected Upgrade: websocket', { status: 426 });
@@ -71,19 +98,20 @@ export default {
 
     const assetUrl = new URL(request.url);
     if (assetUrl.pathname === '/') assetUrl.pathname = '/homeView.html';
-    if (assetUrl.pathname.split('/').some(part => part.startsWith('.'))) {
-      return new Response('Not Found', { status: 404 });
+    if (['/privacy', '/privacy/'].includes(assetUrl.pathname)) assetUrl.pathname = '/privacy.html';
+    let assetResponse = await env.ASSETS.fetch(new Request(assetUrl, request));
+    const missing = assetResponse.status === 404;
+    if (missing) {
+      assetUrl.pathname = '/404.html';
+      assetResponse = await env.ASSETS.fetch(new Request(assetUrl, request));
     }
-
-    const assetResponse = await env.ASSETS.fetch(new Request(assetUrl, request));
     const headers = new Headers(assetResponse.headers);
     const isHtml = assetUrl.pathname.endsWith('.html');
-    const cacheStatic = /\.(css|js|svg)$/i.test(assetUrl.pathname);
+    const cacheStatic = /\.(css|js|svg|png|ico|webmanifest)$/i.test(assetUrl.pathname);
     applySecurityHeaders(headers, host, publicOrigin, { isHtml, cacheStatic });
 
     return new Response(assetResponse.body, {
-      status: assetResponse.status,
-      statusText: assetResponse.statusText,
+      status: missing ? 404 : assetResponse.status,
       headers,
     });
   },

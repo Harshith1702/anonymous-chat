@@ -92,6 +92,7 @@ export class ChatEngine {
     if (!state) {
       state = {
         requests: [],
+        challenges: [],
         messages: [],
         sentIds: new Map(),
         packets: [],

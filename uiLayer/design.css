@@ -19,6 +19,20 @@
 }
 * { box-sizing: border-box; }
 body { margin: 0; background: var(--bg); color: var(--text); font-size: 15px; line-height: 1.5; }
+.site-footer { display: flex; flex-wrap: wrap; gap: 12px 24px; margin-top: 24px; padding: 20px 0; border-top: 1px solid var(--border); color: var(--muted); font-size: 13px; }
+.site-footer a { text-underline-offset: 4px; }
+.document-page { max-width: 800px; margin: 0 auto; padding: 24px; }
+.document-nav { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding-bottom: 24px; border-bottom: 1px solid var(--border); }
+.document-nav > a:last-child { color: var(--muted); font-size: 14px; }
+.document-page article { padding: 48px 0 24px; }
+.document-page h1 { font-size: clamp(32px, 6vw, 48px); letter-spacing: -1px; max-width: 650px; margin: 12px 0 20px; }
+.document-page .page-intro { font-size: 19px; color: var(--muted); margin-bottom: 20px; }
+.eyebrow { color: var(--muted); font-size: 12px; font-weight: 600; letter-spacing: 1px; }
+.document-page section { margin-top: 36px; }
+.document-page section p { margin-top: 14px; }
+.document-page .btn-primary { margin: 8px 0 24px; }
+.security-check { margin: 16px 0; min-height: 65px; }
+[aria-busy="true"] .form-submit { cursor: progress; }
 [hidden] { display: none !important; }
 .svg-defs { position: absolute; width: 0; height: 0; overflow: hidden; }
 svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; flex-shrink: 0; }

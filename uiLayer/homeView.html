@@ -3,14 +3,31 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="description" content="A simple place to talk. Create a temporary room or join a conversation on Open Chat.">
+  <meta name="description" content="Create a password-protected chat room or find your group. Browser-encrypted messages, temporary rooms, and no saved chat history.">
+  <link rel="canonical" href="https://chat.harshithp.me/">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="Open Chat">
+  <meta property="og:title" content="Open Chat | Private, temporary chat rooms">
+  <meta property="og:description" content="Find your group. Share a password. Chat with browser-encrypted messages and no saved history.">
+  <meta property="og:url" content="https://chat.harshithp.me/">
+  <meta property="og:image" content="https://chat.harshithp.me/og-image.png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="Open Chat: private, temporary chat rooms. Find your group. Share a password. Start talking.">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="theme-color" content="#111213">
+  <link rel="icon" href="/favicon.ico" sizes="any">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+  <link rel="manifest" href="/site.webmanifest">
   <meta name="color-scheme" content="light dark">
-  <title>Open Chat</title>
+  <title>Open Chat | Private, temporary chat rooms</title>
   <script src="/theme.js?v=1"></script>
-  <link rel="stylesheet" href="/design.css?v=4">
+  <link rel="stylesheet" href="/design.css?v=5">
+  <script src="/access-check.js?v=1" defer></script>
   <script src="/ws-client.js?v=1" defer></script>
   <script src="/room-crypto.js?v=1" defer></script>
-  <script src="/realtime.js?v=5" defer></script>
+  <script src="/realtime.js?v=6" defer></script>
 </head>
 <body>
   <svg class="svg-defs" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><defs>
@@ -47,6 +64,8 @@
       <div class="rooms-grid" id="roomsList"></div>
       <div id="roomsEmpty" class="empty-state"><svg aria-hidden="true"><use href="#i-chat"/></svg><h3 id="emptyTitle">Connecting to Open Chat</h3><p id="emptyText">Your rooms will appear here in a moment.</p><button id="emptyCreateBtn" class="btn-secondary" hidden>Create the first room</button></div>
       <p class="lobby-note">Find a room, enter its password, and chat. Every room is encrypted and temporary.</p>
+      <footer class="site-footer"><a href="/privacy">Privacy policy</a><span>No saved chat history.</span></footer>
+      <noscript><p class="form-error">JavaScript is required to encrypt messages and connect to chat rooms.</p></noscript>
     </div>
   </main>
 
@@ -83,6 +102,7 @@
       <label for="newRoomName">Room name</label><input id="newRoomName" name="room" placeholder="Give your room a name" minlength="2" maxlength="30" required>
       <label for="maxUsers">Room capacity <span class="muted">(2–100 people)</span></label><input type="number" id="maxUsers" value="10" min="2" max="100" required>
       <div id="passwordGroup"><label for="roomPassword">Room password</label><input type="password" id="roomPassword" minlength="12" maxlength="128" autocomplete="off" spellcheck="false" required aria-describedby="passwordHelp"><p id="passwordHelp" class="form-note">Use a unique passphrase of at least 12 characters. Share it only with people you want in the room.</p></div>
+      <div class="security-check" hidden aria-label="Cloudflare security verification"></div>
       <p class="form-error" role="alert"></p>
       <p class="form-note">You're the host. Leaving will close this room for everyone.</p>
       <button id="confirmCreateRoom" class="btn-primary form-submit">Create room</button>
@@ -94,6 +114,7 @@
       <p id="joinDescription" class="dialog-description"></p>
       <label for="joinUsername">Your name</label><input id="joinUsername" minlength="2" maxlength="20" autocomplete="nickname" required>
       <div id="joinPasswordGroup"><label for="joinPassword">Room password</label><input type="password" id="joinPassword" minlength="12" maxlength="128" autocomplete="off" spellcheck="false" required></div>
+      <div class="security-check" hidden aria-label="Cloudflare security verification"></div>
       <p class="form-error" role="alert"></p><button id="confirmJoinRoom" class="btn-primary form-submit">Join room</button>
     </form>
   </dialog>

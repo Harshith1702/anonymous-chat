@@ -165,10 +165,15 @@ npm run dev:cf  # Cloudflare Worker + Durable Object via Wrangler
 5. **Deploy to Cloudflare (`chat.harshithp.me`):**
 ```bash
 npx wrangler login
+npx wrangler secret put TURNSTILE_SECRET_KEY
 npm run deploy
 ```
 
 The UI and `/ws` endpoint are served from the same origin. For a UI hosted on another origin, set `ALLOWED_ORIGINS` to a comma-separated list of allowed origins, e.g. `ALLOWED_ORIGINS=https://chat.harshithp.me`. Rooms exist only while active sockets remain connected.
+
+Production room creation and joining require Cloudflare Turnstile tokens validated by the Worker against the configured hostname and action. Set `TURNSTILE_SITE_KEY` and `TURNSTILE_HOSTNAME` in `wrangler.jsonc`; keep the secret in Cloudflare Worker secrets. A missing secret fails closed. Tokens are never required for individual messages. Local Node development and the isolated `test` Worker environment intentionally omit Turnstile; never deploy the test environment as production.
+
+The public site includes `/privacy`, a real HTTP 404 page, canonical and Open Graph metadata, a 1200×630 social image, favicon assets, `robots.txt`, and `sitemap.xml`. Room names, users, and conversations are never inserted into page metadata or the sitemap. The privacy page describes infrastructure processing separately from encrypted message content. Web Analytics configuration is documented there when enabled.
 
 ### Validation and performance
 

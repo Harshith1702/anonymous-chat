@@ -175,6 +175,8 @@ Production room creation and joining require Cloudflare Turnstile tokens validat
 
 The public site includes `/privacy`, a real HTTP 404 page, canonical and Open Graph metadata, a 1200×630 social image, favicon assets, `robots.txt`, and `sitemap.xml`. Room names, users, and conversations are never inserted into page metadata or the sitemap. The privacy page describes infrastructure processing separately from encrypted message content. Web Analytics configuration is documented there when enabled.
 
+The header shows live connected chat tabs and an approximate all-time browser count from the counter's launch. A first-party HttpOnly cookie holds a random visitor identifier, renewed for one year. A separate `SiteMetrics` Durable Object persists only identifier hashes and the aggregate total, independently of chat rooms. It receives no IP addresses, room data, or message data. Cookie clearing, expiry, and different browsers can increase this estimate. Local Node metrics reset on restart; production totals survive deployments. External Web Analytics remains optional and separate from this first-party counter.
+
 ### Validation and performance
 
 Run `npm test` for server integration checks, `npm run test:ui` for the Playwright browser suite on Node, and `TEST_WORKER=1 npm run test:ui` to run the Playwright suite against `wrangler dev` (Microsoft Edge must be installed, or change the browser channel in `playwright.config.js`). The browser suite covers both themes at 320, 390, and 1440 pixels, private rooms, messages, reconnecting, and bounded message rendering.

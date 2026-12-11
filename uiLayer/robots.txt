@@ -2,5 +2,6 @@ User-agent: *
 Allow: /
 Disallow: /ws
 Disallow: /site-config.json
+Disallow: /api/
 
 Sitemap: https://chat.harshithp.me/sitemap.xml

@@ -3,6 +3,7 @@ const http = require('node:http');
 const path = require('node:path');
 const { WebSocketServer } = require('ws');
 const { ChatEngine } = require('./src/chat-engine.mjs');
+const { visitorCookie, visitorHash } = require('./src/site-metrics.mjs');
 const {
   applySecurityHeaders,
   isOriginAllowed,
@@ -13,6 +14,7 @@ const {
 function createChatServer({ externalUrl = process.env.RENDER_EXTERNAL_URL, onEvent } = {}) {
   const app = express();
   app.disable('x-powered-by');
+  const visitors = new Set(); // Local development only; production metrics use separate durable storage.
   const { publicOrigin, origins } = parseAllowedOrigins(process.env.ALLOWED_ORIGINS, externalUrl);
 
   app.use((req, res, next) => {
@@ -36,6 +38,17 @@ function createChatServer({ externalUrl = process.env.RENDER_EXTERNAL_URL, onEve
   app.get('/site-config.json', (_req, res) => {
     res.setHeader('Cache-Control', 'no-store');
     res.json({ turnstileSiteKey: '' }); // Local server; production verification is in the Worker.
+  });
+  app.all('/api/visitors', async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    if (!['GET', 'POST'].includes(req.method)) return res.status(405).end();
+    if (req.method === 'POST') {
+      if (req.headers.origin !== req.protocol + '://' + req.headers.host) return res.status(403).end('Forbidden origin');
+      const visitor = visitorCookie(new Request('http://local', { headers: { cookie: req.headers.cookie || '' } }), false);
+      visitors.add(await visitorHash(visitor.id));
+      res.setHeader('Set-Cookie', visitor.cookie);
+    }
+    res.json({ uniqueVisitors: visitors.size });
   });
   app.get(['/privacy', '/privacy/'], (_req, res) => {
     res.setHeader('Cache-Control', 'no-store');

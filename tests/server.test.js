@@ -157,6 +157,11 @@ test('preflight validates credentials without granting access, and final joining
   const other = await f.client();
   await f.create(host, 'Preflight room', { maxUsers: 2 });
   const data = { roomId: 'preflight room', username: 'Guest', verifier: f.secrets.get('preflight room').verifier };
+  const metadata = await guest.request('room-access-info', { roomId: data.roomId });
+  assert.equal(metadata.room.encryption.salt.length, 44);
+  assert.equal(metadata.room.verifier, undefined);
+  assert.equal(metadata.room.users, undefined);
+  assert.match((await guest.request('check-join-room', { ...data, salt: 'outdated' })).error, /encryption settings changed/);
   assert.match((await guest.request('check-join-room', { ...data, verifier: 'A'.repeat(44) })).error, /password is incorrect/);
   assert.match((await guest.request('check-join-room', { ...data, username: 'Host' })).error, /name is already/);
   assert.deepEqual(await guest.request('check-join-room', data), { ok: true });

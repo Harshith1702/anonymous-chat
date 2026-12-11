@@ -52,6 +52,21 @@
   document.querySelectorAll('.js-theme-toggle').forEach(button => button.addEventListener('click', () => setTheme(document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark')));
   window.addEventListener('storage', event => { if (event.key === 'theme' && ['light', 'dark'].includes(event.newValue)) setTheme(event.newValue); });
   document.querySelectorAll('[data-close]').forEach(button => button.addEventListener('click', () => button.closest('dialog').close()));
+  function concealPassword(button) {
+    const field = $(button.dataset.passwordToggle);
+    field.type = 'password';
+    button.textContent = 'Show';
+    button.setAttribute('aria-pressed', 'false');
+    button.setAttribute('aria-label', 'Show ' + field.labels[0].textContent.toLowerCase());
+  }
+  document.querySelectorAll('[data-password-toggle]').forEach(button => button.addEventListener('click', () => {
+    const field = $(button.dataset.passwordToggle);
+    if (field.type === 'text') { concealPassword(button); return; }
+    field.type = 'text';
+    button.textContent = 'Hide';
+    button.setAttribute('aria-pressed', 'true');
+    button.setAttribute('aria-label', 'Hide ' + field.labels[0].textContent.toLowerCase());
+  }));
   document.querySelectorAll('dialog').forEach(dialog => {
     dialog.addEventListener('click', event => {
       if (event.target !== dialog) return;
@@ -166,11 +181,12 @@
     const attempt = accessAttempt;
     const active = () => form.closest('dialog').open && attempt === accessAttempt;
     button.textContent = 'Checking…';
-    form.querySelectorAll('input').forEach(field => { field.disabled = true; });
     form.setAttribute('aria-busy', 'true');
     form.querySelector('.form-error').textContent = '';
     try {
-      const prepared = await prepare();
+      const preparing = prepare();
+      form.querySelectorAll('input').forEach(field => { field.disabled = true; });
+      const prepared = await preparing;
       if (!prepared || !active()) return;
       await request('check-' + prepared.type, prepared.data);
       if (!active()) return;
@@ -193,23 +209,32 @@
   $('createForm').addEventListener('submit', event => submitRoom(event, async () => {
     const attempt = accessAttempt;
     username = $('createUsername').value.trim();
+    const password = $('roomPassword').value;
+    const roomName = $('newRoomName').value.trim();
+    const maxUsers = Number($('maxUsers').value);
+    if (password !== $('confirmRoomPassword').value) throw new Error('The room passwords do not match.');
     const salt = RoomCrypto.createSalt();
-    const credentials = await RoomCrypto.derive($('roomPassword').value, salt);
+    const credentials = await RoomCrypto.derive(password, salt);
     if (!createDialog.open || attempt !== accessAttempt) return;
-    return { type: 'create-room', key: credentials.key, data: { roomName: $('newRoomName').value.trim(), owner: username, maxUsers: Number($('maxUsers').value), version: 1, salt, verifier: credentials.verifier } };
+    return { type: 'create-room', key: credentials.key, data: { roomName, owner: username, maxUsers, version: 1, salt, verifier: credentials.verifier } };
   }));
   $('joinForm').addEventListener('submit', event => submitRoom(event, async () => {
     const attempt = accessAttempt;
-    const target = selectedRoom;
+    const roomId = selectedRoom?.id;
+    const password = $('joinPassword').value;
     username = $('joinUsername').value.trim();
-    if (target?.encryption?.version !== 1) throw new Error('This room uses an outdated version. Ask the host to create a new room.');
-    const credentials = await RoomCrypto.derive($('joinPassword').value, target.encryption.salt);
+    const { room: target } = await request('room-access-info', { roomId });
     if (!joinDialog.open || attempt !== accessAttempt) return;
-    return { type: 'join-room', key: credentials.key, data: { roomId: target.id, username, verifier: credentials.verifier } };
+    if (target?.encryption?.version !== 1) throw new Error('This room uses an outdated version. Ask the host to create a new room.');
+    const credentials = await RoomCrypto.derive(password, target.encryption.salt);
+    if (!joinDialog.open || attempt !== accessAttempt) return;
+    return { type: 'join-room', key: credentials.key, data: { roomId: target.id, username, salt: target.encryption.salt, verifier: credentials.verifier } };
   }));
   for (const dialog of [createDialog, joinDialog]) dialog.addEventListener('close', () => {
     $('roomPassword').value = '';
+    $('confirmRoomPassword').value = '';
     $('joinPassword').value = '';
+    dialog.querySelectorAll('[data-password-toggle]').forEach(concealPassword);
     if (!currentRoom) { accessAttempt++; pendingKey = null; }
   });
   function stopTyping() {

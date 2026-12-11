@@ -30,6 +30,17 @@
     });
     return apiReady;
   }
+  // Warm the challenge script after the page settles so it is already cached when a dialog opens.
+  // It is still rendered only after room details pass validation, and only when a site key is configured.
+  function warmApi() {
+    config.then(({ turnstileSiteKey }) => {
+      if (!turnstileSiteKey) return;
+      loadApi().catch(() => { /* roomAccessCheck retries when the user submits. */ });
+    });
+  }
+  if (document.readyState === 'complete') setTimeout(warmApi, 800);
+  else window.addEventListener('load', () => setTimeout(warmApi, 800), { once: true });
+
   window.roomAccessCheck = async (form, action) => {
     const { turnstileSiteKey, error } = await config;
     if (error) throw new Error(error);

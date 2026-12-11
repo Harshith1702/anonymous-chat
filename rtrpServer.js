@@ -121,6 +121,7 @@ function createChatServer({ externalUrl = process.env.RENDER_EXTERNAL_URL, onEve
   });
 
   function close() {
+    clearTimeout(engine.presenceTimer);
     for (const client of wss.clients) {
       if (client.readyState === client.OPEN || client.readyState === client.CONNECTING) {
         client.terminate();

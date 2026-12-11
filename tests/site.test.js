@@ -1,7 +1,8 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const { verifyTurnstile } = require('../src/turnstile.mjs');
-const { ChatCoordinator } = require('../src/worker.mjs');
+const { ChatCoordinator, LobbyShard, RoomDirectory } = require('../src/worker.mjs');
+const { ChatEngine } = require('../src/chat-engine.mjs');
 const { SiteMetrics, visitorHash, visitorCookie } = require('../src/site-metrics.mjs');
 const RoomCrypto = require('../uiLayer/room-crypto');
 
@@ -71,4 +72,189 @@ test('production room access fails closed without a server secret, before engine
     assert.match(ws.sent.at(-1).data.error, /verification failed/);
   }
   assert.equal(coordinator.engine.rooms.size, 0);
+});
+
+test('room directory paginates beyond 101 rooms and searches across all active rooms', async () => {
+  const storageMap = new Map();
+  const directory = new RoomDirectory({
+    storage: {
+      list: async () => new Map(storageMap),
+      put: async (key, val) => storageMap.set(key, val),
+      delete: async key => storageMap.delete(key),
+    },
+  }, {});
+  for (let i = 1; i <= 150; i++) {
+    await directory.fetch(new Request('https://dir.internal/room/upsert', {
+      method: 'POST',
+      body: JSON.stringify({ room: { id: 'room-' + i, name: 'Room ' + i, owner: 'Host', isPrivate: true, maxUsers: 10, userCount: 1, encryption: { version: 1, salt: 's' } } }),
+    }));
+  }
+  const page = await (await directory.fetch(new Request('https://dir.internal/rooms?limit=50'))).json();
+  assert.equal(page.rooms.length, 50);
+  assert.equal(page.total, 150);
+  assert.equal(page.hasMore, true);
+  assert.equal(page.onlineCount, 150);
+
+  const search = await (await directory.fetch(new Request('https://dir.internal/rooms?q=Room%20149'))).json();
+  assert.equal(search.rooms.length, 1);
+  assert.equal(search.rooms[0].name, 'Room 149');
+
+  const engine = new ChatEngine({
+    getSockets: () => [], getAttachment: () => null, setAttachment: () => {}, send: () => {}, close: () => {},
+  });
+  assert.equal(engine.maxRooms, 10000);
+});
+
+test('sharded LobbyShard and ChatCoordinator sync room discovery, preflight, and aggregate presence', async () => {
+  const dirStorage = new Map();
+  const shards = new Map();
+  const rooms = new Map();
+  const makeStub = (nsMap, key, factory) => ({
+    fetch: req => {
+      if (!nsMap.has(key)) nsMap.set(key, factory(key));
+      return nsMap.get(key).fetch(req);
+    },
+  });
+  const env = {
+    ROOM_DIRECTORY: { idFromName: name => name, get: name => makeStub(new Map([['global', directory]]), name, () => directory) },
+    LOBBY_SHARD: { idFromName: name => name, get: name => makeStub(shards, name, () => null) },
+    CHAT_COORDINATOR: { idFromName: name => name, get: name => makeStub(rooms, name, () => null) },
+  };
+  const directory = new RoomDirectory({
+    storage: {
+      list: async () => new Map(dirStorage),
+      put: async (k, v) => dirStorage.set(k, v),
+      delete: async k => dirStorage.delete(k),
+    },
+  }, env);
+
+  const makeShard = shardId => {
+    const sockets = [];
+    const shardStore = new Map([['shardId', shardId]]);
+    const shard = new LobbyShard({
+      getWebSockets: () => sockets,
+      waitUntil: () => {},
+      storage: { get: async k => shardStore.get(k), put: async (k, v) => shardStore.set(k, v) },
+    }, env);
+    shards.set(shardId, shard);
+    return { shard, sockets };
+  };
+  const s0 = makeShard('lobby-0');
+  const s1 = makeShard('lobby-1');
+  const mkWs = () => ({ attachment: null, sent: [], serializeAttachment(x) { this.attachment = x; }, deserializeAttachment() { return this.attachment; }, send(x) { this.sent.push(JSON.parse(x)); }, close() {} });
+  const ws0 = mkWs();
+  const ws1 = mkWs();
+  s0.sockets.push(ws0);
+  await s0.shard.reportPresence(1, ws0);
+  s1.sockets.push(ws1);
+  await s1.shard.reportPresence(1, ws1);
+  assert.equal(ws0.sent.at(-1).type, 'site-stats');
+  assert.equal(ws0.sent.at(-1).data.online, 2);
+
+  const roomSockets = [];
+  const hostWs = mkWs();
+  roomSockets.push(hostWs);
+  const roomCoordinator = new ChatCoordinator({ getWebSockets: () => roomSockets, waitUntil: p => p }, env);
+  rooms.set('room:alpha room', roomCoordinator);
+  roomCoordinator.engine.onOpen(hostWs);
+  hostWs.serializeAttachment({ ...hostWs.deserializeAttachment(), endpointRoomId: 'alpha room' });
+  const salt = RoomCrypto.createSalt();
+  const creds = await RoomCrypto.derive('strong sharded password', salt);
+  await roomCoordinator.webSocketMessage(hostWs, JSON.stringify({
+    type: 'create-room', id: 1,
+    data: { roomName: 'Alpha Room', owner: 'Host', maxUsers: 10, version: 1, salt, verifier: creds.verifier },
+  }));
+  await roomCoordinator.syncQueue;
+
+  assert.equal(hostWs.sent.find(f => f.type === 'ack' && f.id === 1).data.ok, true);
+  assert.equal(ws1.sent.some(f => f.type === 'rooms-list' && f.data.some(r => r.id === 'alpha room')), true);
+  assert.equal(ws1.sent.filter(f => f.type === 'site-stats').at(-1).data.online, 3);
+
+  await s0.shard.webSocketMessage(ws0, JSON.stringify({
+    type: 'check-join-room', id: 2,
+    data: { roomId: 'alpha room', username: 'Guest', verifier: RoomCrypto.createSalt() },
+  }));
+  assert.equal(ws0.sent.find(f => f.type === 'ack' && f.id === 2).data.error, 'That password is incorrect.');
+
+  await s0.shard.webSocketMessage(ws0, JSON.stringify({
+    type: 'check-join-room', id: 3,
+    data: { roomId: 'alpha room', username: 'Guest', verifier: creds.verifier },
+  }));
+  assert.equal(ws0.sent.find(f => f.type === 'ack' && f.id === 3).data.ok, true);
+});
+
+test('lobby search normalizes queries and bounds directory lookups per broadcast', async () => {
+  // Directory: case and surrounding spaces are ignored, and the query is capped at 30 characters.
+  const storageMap = new Map();
+  const directory = new RoomDirectory({
+    storage: {
+      list: async () => new Map(storageMap),
+      put: async (key, value) => storageMap.set(key, value),
+      delete: async key => storageMap.delete(key),
+    },
+  }, {});
+  const roomName = 'x'.repeat(30);
+  await directory.fetch(new Request('https://dir.internal/room/upsert', {
+    method: 'POST',
+    body: JSON.stringify({ room: { id: roomName, name: roomName, owner: 'Host', userCount: 1, maxUsers: 10, encryption: { version: 1, salt: 's' } } }),
+  }));
+  const padded = await (await directory.fetch(new Request('https://dir.internal/rooms?q=' + encodeURIComponent('  ' + roomName.toUpperCase() + '  ')))).json();
+  assert.equal(padded.total, 1);
+  const overlong = await (await directory.fetch(new Request('https://dir.internal/rooms?q=' + 'x'.repeat(45)))).json();
+  assert.equal(overlong.total, 1);
+
+  // Shard: one broadcast serves the default page from the snapshot and at most 20 searches.
+  const lookups = [];
+  const directoryStub = {
+    fetch: async request => {
+      const url = new URL(request.url);
+      if (url.pathname === '/rooms') lookups.push(url);
+      return Response.json({ rooms: [], total: 0, hasMore: false, onlineCount: 1 });
+    },
+  };
+  const sockets = [];
+  const env = { ROOM_DIRECTORY: { idFromName: name => name, get: () => directoryStub } };
+  const shard = new LobbyShard({
+    getWebSockets: () => sockets,
+    waitUntil: () => {},
+    storage: { get: async () => null, put: async () => {} },
+  }, env);
+  const mkWs = () => ({ attachment: null, sent: [], serializeAttachment(x) { this.attachment = x; }, deserializeAttachment() { return this.attachment; }, send(x) { this.sent.push(JSON.parse(x)); }, close() {} });
+  const ask = async (query, count) => {
+    for (let i = 0; i < count; i++) {
+      const ws = mkWs();
+      sockets.push(ws);
+      if (query !== undefined) {
+        await shard.webSocketMessage(ws, JSON.stringify({ type: 'list-rooms', data: { query } }));
+      }
+      if (ws.sent.length) ws.sent.length = 0;
+    }
+  };
+  const plain = mkWs();
+  sockets.push(plain);
+  for (let i = 0; i < 24; i++) await ask('Search ' + i, 1);
+  const fooGroup = [];
+  for (const variant of ['  FOO ', 'foo', 'Foo', 'fOo', ' FOO']) {
+    const ws = mkWs();
+    sockets.push(ws);
+    await shard.webSocketMessage(ws, JSON.stringify({ type: 'list-rooms', data: { query: variant } }));
+    ws.sent.length = 0;
+    fooGroup.push(ws);
+  }
+  lookups.length = 0;
+
+  const snapshot = { rooms: [{ id: 'snapshot room', name: 'Snapshot room' }], total: 1, hasMore: false };
+  await shard.fetch(new Request('https://lobby.internal/broadcast', {
+    method: 'POST',
+    body: JSON.stringify({ changed: ['snapshot room'], removed: [], online: null, snapshot }),
+  }));
+
+  assert.equal(lookups.length, 20);
+  assert.equal(new Set(lookups.map(url => url.searchParams.get('q'))).size, 20);
+  assert.equal(lookups.every(url => (url.searchParams.get('q') || '').length > 0), true);
+  assert.equal(lookups.filter(url => url.searchParams.get('q') === 'foo').length, 1);
+  assert.deepEqual(plain.sent.at(-1), { type: 'rooms-list', data: snapshot.rooms });
+  for (const ws of fooGroup) {
+    assert.equal(ws.sent.filter(f => f.type === 'rooms-meta').at(-1).data.query, 'foo');
+  }
 });

@@ -19,6 +19,14 @@
       {
         "name": "SITE_METRICS",
         "class_name": "SiteMetrics"
+      },
+      {
+        "name": "LOBBY_SHARD",
+        "class_name": "LobbyShard"
+      },
+      {
+        "name": "ROOM_DIRECTORY",
+        "class_name": "RoomDirectory"
       }
     ]
   },
@@ -29,7 +37,19 @@
         "ChatCoordinator"
       ]
     },
-    { "tag": "v2", "new_sqlite_classes": ["SiteMetrics"] }
+    {
+      "tag": "v2",
+      "new_sqlite_classes": [
+        "SiteMetrics"
+      ]
+    },
+    {
+      "tag": "v3",
+      "new_sqlite_classes": [
+        "LobbyShard",
+        "RoomDirectory"
+      ]
+    }
   ],
   "vars": {
     "ALLOWED_ORIGINS": "https://chat.harshithp.me",
@@ -46,9 +66,30 @@
     "test": {
       "name": "anonymous-chat-test",
       "routes": [],
-      "vars": { "ALLOWED_ORIGINS": "http://127.0.0.1:4175", "TURNSTILE_SITE_KEY": "", "TURNSTILE_HOSTNAME": "localhost" },
+      "vars": {
+        "ALLOWED_ORIGINS": "http://127.0.0.1:4175",
+        "TURNSTILE_SITE_KEY": "",
+        "TURNSTILE_HOSTNAME": "localhost"
+      },
       "durable_objects": {
-        "bindings": [{ "name": "CHAT_COORDINATOR", "class_name": "ChatCoordinator" }, { "name": "SITE_METRICS", "class_name": "SiteMetrics" }]
+        "bindings": [
+          {
+            "name": "CHAT_COORDINATOR",
+            "class_name": "ChatCoordinator"
+          },
+          {
+            "name": "SITE_METRICS",
+            "class_name": "SiteMetrics"
+          },
+          {
+            "name": "LOBBY_SHARD",
+            "class_name": "LobbyShard"
+          },
+          {
+            "name": "ROOM_DIRECTORY",
+            "class_name": "RoomDirectory"
+          }
+        ]
       }
     }
   }

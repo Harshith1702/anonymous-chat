@@ -34,6 +34,9 @@
   let accessBusy = false;
   let displayVersion = 0;
   let confirmCallback = null;
+  let roomsMeta = { total: 0, hasMore: false };
+  let searchTimer;
+  let lastServerQuery = '';
 
   function notify(text) {
     clearTimeout(noticeTimer);
@@ -163,13 +166,27 @@
       card.hidden = !rooms.get(id).name.toLowerCase().includes(query);
       if (!card.hidden) visible++;
     }
-    $('roomCount').textContent = visible + (visible === 1 ? ' room' : ' rooms');
+    const displayTotal = roomsMeta.hasMore && !query ? roomsMeta.total : visible;
+    $('roomCount').textContent = roomsMeta.hasMore && !query
+      ? visible + ' of ' + displayTotal + ' rooms'
+      : visible + (visible === 1 ? ' room' : ' rooms');
     $('roomsEmpty').hidden = visible > 0;
     $('emptyTitle').textContent = !socket.connected ? 'Reconnecting…' : query ? 'No matching rooms' : 'No rooms yet';
     $('emptyText').textContent = !socket.connected ? 'Waiting for a connection to Open Chat.' : query ? 'Try a different room name.' : 'Create a room to start chatting.';
     $('emptyCreateBtn').hidden = !socket.connected || !!query;
   }
-  $('searchRooms').addEventListener('input', filterRooms);
+  $('searchRooms').addEventListener('input', () => {
+    filterRooms();
+    clearTimeout(searchTimer);
+    const query = $('searchRooms').value.trim();
+    if (!socket.connected) return;
+    if (!roomsMeta.hasMore && query === lastServerQuery) return;
+    if (!roomsMeta.hasMore && lastServerQuery === '' && query !== '') return;
+    searchTimer = setTimeout(() => {
+      lastServerQuery = query;
+      if (socket.connected) socket.emit('list-rooms', { query });
+    }, 200);
+  });
   $('roomsList').addEventListener('click', event => {
     const card = event.target.closest('.room-card');
     if (!card || card.disabled) return;
@@ -487,6 +504,11 @@
     const incoming = new Set(list.map(room => room.id));
     for (const [id, card] of cards) if (!incoming.has(id)) { card.remove(); cards.delete(id); rooms.delete(id); }
     for (const room of list) { rooms.set(room.id, room); upsertCard(room); }
+    filterRooms();
+  });
+  socket.on('rooms-meta', meta => {
+    if (!meta || typeof meta !== 'object') return;
+    roomsMeta = { total: meta.total || 0, hasMore: Boolean(meta.hasMore) };
     filterRooms();
   });
   socket.on('room-changed', room => { rooms.set(room.id, room); upsertCard(room); filterRooms(); });

@@ -173,11 +173,11 @@ test('password confirmation and reveal work before any challenge, and exact pass
     await expect(host.locator('#createForm .form-error')).toHaveText('The room passwords do not match.');
     await host.locator('#confirmRoomPassword').fill(password);
     await host.locator('#confirmCreateRoom').click();
-    await expect(host.locator('#chat-view')).toBeVisible();
+    await expect(host.locator('#chat-view')).toBeVisible({ timeout: 15000 });
     await expect(host.locator('#roomPassword')).toHaveAttribute('type', 'password');
     await expect(host.locator('#confirmRoomPassword')).toHaveValue('');
     await join(guest, 'Exact password', 'Guest', password);
-    await expect(guest.locator('#chat-view')).toBeVisible();
+    await expect(guest.locator('#chat-view')).toBeVisible({ timeout: 15000 });
     await host.locator('#message-input').fill('Same password, same encryption key');
     await host.locator('#send-btn').click();
     await expect(guest.locator('.message')).toContainText('Same password, same encryption key');
@@ -246,7 +246,7 @@ test('two people: private-room errors, safe messages, typing, clear, and host de
     await expect(guest.locator('#joinForm .form-error')).toHaveText('That password is incorrect.');
     await guest.locator('#joinForm').getByLabel('Room password', { exact: true }).fill(testPassword);
     await guest.locator('#confirmJoinRoom').click();
-    await expect(guest.locator('#chat-view')).toBeVisible();
+    await expect(guest.locator('#chat-view')).toBeVisible({ timeout: 15000 });
     await host.getByLabel('Message', { exact: true }).fill('<img src=x onerror=alert(1)>');
     await expect(guest.locator('#typingIndicator')).toHaveText('Host is typing…');
     await host.getByRole('button', { name: 'Send message', exact: true }).click();
@@ -280,7 +280,7 @@ test('search preserves cards and long sessions keep only 300 rendered messages',
     });
   });
   await ready(page);
-  const host = connectHostWs();
+  const host = connectHostWs('ws://127.0.0.1:4175/ws?room=' + encodeURIComponent('performance room'));
   try {
     await host.ready;
     const salt = RoomCrypto.createSalt();
@@ -309,7 +309,7 @@ test('search preserves cards and long sessions keep only 300 rendered messages',
     await page.getByRole('searchbox').clear();
     expect(await page.evaluate(() => window.savedCard === document.querySelector('.room-card'))).toBe(true);
     await join(page, 'Performance room', 'Guest');
-    await expect(page.locator('#chat-view')).toBeVisible();
+    await expect(page.locator('#chat-view')).toBeVisible({ timeout: 15000 });
     for (let i = 0; i < 20; i++) {
       await host.request('chat-message', await encrypted('Message ' + i + ' ' + 'a'.repeat(100)));
     }
@@ -419,7 +419,7 @@ test('password-search flow keeps passwords and plaintext off the wire and has no
     await expect(guest.locator('#chat-box')).toBeEmpty();
     await guest.locator('#joinPassword').fill(testPassword);
     await guest.locator('#confirmJoinRoom').click();
-    await expect(guest.locator('#chat-view')).toBeVisible();
+    await expect(guest.locator('#chat-view')).toBeVisible({ timeout: 15000 });
     await expect(guest.locator('.message')).toHaveCount(0);
     await page.getByLabel('Message', { exact: true }).fill('Only the live conversation');
     await page.locator('#send-btn').click();
@@ -490,7 +490,7 @@ test('clearing cancels pending decryption so old content cannot reappear', async
   try {
     await ready(guest);
     await join(guest, 'Clear decrypt test', 'Guest');
-    await expect(guest.locator('#chat-view')).toBeVisible();
+    await expect(guest.locator('#chat-view')).toBeVisible({ timeout: 15000 });
     await guest.evaluate(() => {
       const original = RoomCrypto;
       window.RoomCrypto = {

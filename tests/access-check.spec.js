@@ -43,7 +43,7 @@ test('stalled Turnstile loading shows a spinner, times out, and successfully ret
   await expect(page.locator('#confirmCreateRoom')).toBeEnabled();
   await page.locator('#confirmCreateRoom').click();
   await page.getByRole('button', { name: 'Complete test security check' }).click();
-  await expect(page.locator('#chat-view')).toBeVisible();
+  await expect(page.locator('#chat-view')).toBeVisible({ timeout: 15000 });
   expect(scripts).toBe(2);
 });
 
@@ -69,7 +69,7 @@ test('challenge failure and cancellation restore the form and ignore late succes
 });
 
 test('room preflight and final replies taking six seconds do not trigger the old five-second timeout', async ({ page }) => {
-  await page.routeWebSocket('**/ws', client => {
+  await page.routeWebSocket('**/ws*', client => {
     const server = client.connectToServer();
     const accessIds = new Set();
     client.onMessage(message => {

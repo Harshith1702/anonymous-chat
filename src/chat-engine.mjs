@@ -1,5 +1,6 @@
 const MAX_PAYLOAD_BYTES = 16 * 1024;
-const MAX_ROOMS = 101;
+const DEFAULT_MAX_ROOMS = 10000;
+const DEFAULT_LOBBY_LIMIT = 50;
 const MAX_SENT_IDS = 300;
 const CLIENT_ID_RE = /^[a-zA-Z0-9_-]{1,80}$/;
 
@@ -39,13 +40,35 @@ function byteSize(raw) {
   return MAX_PAYLOAD_BYTES + 1;
 }
 
+export function validateCreateRoomFields(data) {
+  const name = clean(data?.roomName, 2, 30);
+  const owner = clean(data?.owner, 2, 20);
+  const maxUsers = data?.maxUsers;
+  if (!name || !owner) return 'Use 2–20 characters for your name and 2–30 for the room.';
+  if (!Number.isInteger(maxUsers) || maxUsers < 2 || maxUsers > 100) {
+    return 'Room capacity must be between 2 and 100.';
+  }
+  if (
+    data.password !== undefined ||
+    data.isPrivate === false ||
+    data.version !== 1 ||
+    !decodeBase64Exact(data.salt, 32) ||
+    !decodeBase64Exact(data.verifier, 32)
+  ) {
+    return 'Refresh Open Chat to create a password-protected encrypted room.';
+  }
+  return null;
+}
+
 export class ChatEngine {
   constructor(adapter) {
     this.adapter = adapter;
+    this.maxRooms = adapter.maxRooms ?? DEFAULT_MAX_ROOMS;
     this.rooms = new Map();
     this.socketsById = new Map();
     this.volatile = new WeakMap();
     this.hydrated = false;
+    this.presenceTimer = null;
   }
 
   ensureHydrated() {
@@ -158,6 +181,24 @@ export class ChatEngine {
 
   publish(room) {
     this.broadcastLobby('room-changed', this.summary(room));
+    this.adapter.onRoomUpsert?.(this.summary(room));
+  }
+
+  listRoomsPage(query = '', limit = DEFAULT_LOBBY_LIMIT, offset = 0) {
+    const normalized = typeof query === 'string' ? query.trim().toLowerCase() : '';
+    const safeLimit = Number.isInteger(limit) ? Math.min(DEFAULT_LOBBY_LIMIT, Math.max(1, limit)) : DEFAULT_LOBBY_LIMIT;
+    const safeOffset = Number.isInteger(offset) && offset >= 0 ? offset : 0;
+    const matched = [];
+    for (const room of this.rooms.values()) {
+      if (!normalized || room.name.toLowerCase().includes(normalized)) {
+        matched.push(this.summary(room));
+      }
+    }
+    return {
+      rooms: matched.slice(safeOffset, safeOffset + safeLimit),
+      total: matched.length,
+      hasMore: safeOffset + safeLimit < matched.length,
+    };
   }
 
   typing(ws, active) {
@@ -169,22 +210,25 @@ export class ChatEngine {
     this.broadcastRoom(room, 'typing-users', [...room.typing.values()]);
   }
 
-  lobby(ws) {
+  lobby(ws, options = {}) {
     const att = this.getAttachment(ws);
     if (!att || att.roomId) return;
     if (!att.lobby) this.saveAttachment(ws, { ...att, lobby: true });
     const state = this.getVolatile(ws);
+    if (options && typeof options.query === 'string') state.lobbyQuery = options.query;
     if (!this.withinLimit(ws, 'lists', 10, 10000)) {
       if (!state.listTimer) {
         const waitMs = Math.max(1, state.lists[0] + 10000 - Date.now());
         state.listTimer = setTimeout(() => {
           state.listTimer = null;
-          if (this.socketsById.has(att.id)) this.lobby(ws);
+          if (this.socketsById.has(att.id)) this.lobby(ws, { query: state.lobbyQuery || '' });
         }, waitMs);
       }
       return;
     }
-    this.sendFrame(ws, 'rooms-list', [...this.rooms.values()].map(room => this.summary(room)));
+    const page = this.listRoomsPage(state.lobbyQuery || '', options?.limit, options?.offset);
+    this.sendFrame(ws, 'rooms-list', page.rooms);
+    this.sendFrame(ws, 'rooms-meta', { total: page.total, hasMore: page.hasMore });
   }
 
   leave(ws) {
@@ -215,6 +259,7 @@ export class ChatEngine {
       }
       this.rooms.delete(id);
       this.broadcastLobby('room-removed', id);
+      this.adapter.onRoomDelete?.(id);
     } else {
       room.users = room.users.filter(user => user.id !== att.id);
       this.broadcastRoom(room, 'room-message', {
@@ -251,16 +296,30 @@ export class ChatEngine {
   onOpen(ws) {
     this.ensureHydrated();
     const id = crypto.randomUUID();
-    this.saveAttachment(ws, { id, lobby: true, roomId: null, username: null, ownerRoom: null });
+    const inLobby = !this.adapter.skipLobbyOnOpen;
+    this.saveAttachment(ws, { id, lobby: inLobby, roomId: null, username: null, ownerRoom: null });
     this.socketsById.set(id, ws);
-    this.sendFrame(ws, 'welcome', { id });
-    this.lobby(ws);
+    this.sendFrame(ws, 'welcome', { id, sharded: Boolean(this.adapter.sharded) });
+    if (inLobby) this.lobby(ws);
     this.publishPresence();
   }
 
   publishPresence() {
-    const active = [...this.socketsById.values()];
-    for (const ws of active) this.sendFrame(ws, 'site-stats', { online: active.length });
+    if (this.adapter.skipLobbyOnOpen) return;
+    const emitNow = () => {
+      this.presenceTimer = null;
+      const active = [...this.socketsById.values()];
+      for (const ws of active) this.sendFrame(ws, 'site-stats', { online: active.length });
+    };
+    if (this.socketsById.size < 200) {
+      if (this.presenceTimer) {
+        clearTimeout(this.presenceTimer);
+        this.presenceTimer = null;
+      }
+      emitNow();
+      return;
+    }
+    if (!this.presenceTimer) this.presenceTimer = setTimeout(emitNow, 1000);
   }
 
   closeClient(ws, code = 1008, reason = 'Closed') {
@@ -295,34 +354,20 @@ export class ChatEngine {
   validateAccess(ws, event, data) {
     this.ensureHydrated();
     if (event === 'create-room') {
-      const name = clean(data?.roomName, 2, 30);
-      const owner = clean(data?.owner, 2, 20);
-      const maxUsers = data?.maxUsers;
-      if (!name || !owner) return ('Use 2–20 characters for your name and 2–30 for the room.');
-      if (!Number.isInteger(maxUsers) || maxUsers < 2 || maxUsers > 100) {
-        return ('Room capacity must be between 2 and 100.');
-      }
-      if (
-        data.password !== undefined ||
-        data.isPrivate === false ||
-        data.version !== 1 ||
-        !decodeBase64Exact(data.salt, 32) ||
-        !decodeBase64Exact(data.verifier, 32)
-      ) {
-        return ('Refresh Open Chat to create a password-protected encrypted room.');
-      }
-      if (this.rooms.size >= MAX_ROOMS) return ('All 101 room slots are in use. Try again later.');
-      const id = name.toLowerCase();
-      if (this.rooms.has(id)) return ('That room name is already taken.');
+      const fieldError = validateCreateRoomFields(data);
+      if (fieldError) return fieldError;
+      if (this.rooms.size >= this.maxRooms) return 'Room capacity limit reached. Try again later.';
+      const id = data.roomName.trim().toLowerCase();
+      if (this.rooms.has(id)) return 'That room name is already taken.';
       return null;
     }
     if (event === 'join-room') {
-      const att = this.getAttachment(ws);
+      const att = ws ? this.getAttachment(ws) : null;
       const room = typeof data?.roomId === 'string' ? this.rooms.get(data.roomId) : null;
       const username = clean(data?.username, 2, 20);
       if (!room) return ('This room has closed.');
       if (data.salt !== undefined && data.salt !== room.salt) return 'The room encryption settings changed. Close this dialog and join again.';
-      if (att.roomId === room.id) return ('You are already in this room.');
+      if (att?.roomId === room.id) return ('You are already in this room.');
       if (!username) return ('Your name must be between 2 and 20 characters.');
       const suppliedVerifier = decodeBase64Exact(data.verifier, 32);
       const expectedVerifier = decodeBase64Exact(room.verifier, 32);
@@ -368,7 +413,7 @@ export class ChatEngine {
     this.adapter.onEvent?.(this.getAttachment(ws)?.id, event, data);
 
     if (event === 'list-rooms') {
-      this.lobby(ws);
+      this.lobby(ws, data && typeof data === 'object' ? data : {});
       return;
     }
 
@@ -405,7 +450,7 @@ export class ChatEngine {
 
     if (event === 'leave-room') {
       this.leave(ws);
-      this.lobby(ws);
+      if (!this.adapter.skipLobbyOnOpen) this.lobby(ws);
       ack({ ok: true });
       return;
     }

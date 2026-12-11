@@ -92,6 +92,7 @@ export class ChatEngine {
     if (!state) {
       state = {
         requests: [],
+        preflights: [],
         challenges: [],
         messages: [],
         sentIds: new Map(),
@@ -291,6 +292,51 @@ export class ChatEngine {
     this.publishPresence();
   }
 
+  validateAccess(ws, event, data) {
+    this.ensureHydrated();
+    if (event === 'create-room') {
+      const name = clean(data?.roomName, 2, 30);
+      const owner = clean(data?.owner, 2, 20);
+      const maxUsers = data?.maxUsers;
+      if (!name || !owner) return ('Use 2–20 characters for your name and 2–30 for the room.');
+      if (!Number.isInteger(maxUsers) || maxUsers < 2 || maxUsers > 100) {
+        return ('Room capacity must be between 2 and 100.');
+      }
+      if (
+        data.password !== undefined ||
+        data.isPrivate === false ||
+        data.version !== 1 ||
+        !decodeBase64Exact(data.salt, 32) ||
+        !decodeBase64Exact(data.verifier, 32)
+      ) {
+        return ('Refresh Open Chat to create a password-protected encrypted room.');
+      }
+      if (this.rooms.size >= MAX_ROOMS) return ('All 101 room slots are in use. Try again later.');
+      const id = name.toLowerCase();
+      if (this.rooms.has(id)) return ('That room name is already taken.');
+      return null;
+    }
+    if (event === 'join-room') {
+      const att = this.getAttachment(ws);
+      const room = typeof data?.roomId === 'string' ? this.rooms.get(data.roomId) : null;
+      const username = clean(data?.username, 2, 20);
+      if (!room) return ('This room has closed.');
+      if (att.roomId === room.id) return ('You are already in this room.');
+      if (!username) return ('Your name must be between 2 and 20 characters.');
+      const suppliedVerifier = decodeBase64Exact(data.verifier, 32);
+      const expectedVerifier = decodeBase64Exact(room.verifier, 32);
+      if (data.password !== undefined || !constantTimeEqual(expectedVerifier, suppliedVerifier)) {
+        return ('That password is incorrect.');
+      }
+      if (room.users.some(user => user.username.toLowerCase() === username.toLowerCase())) {
+        return ('That name is already in this room.');
+      }
+      if (room.users.length >= room.maxUsers) return ('This room is full.');
+      return null;
+    }
+    return 'Invalid room operation.';
+  }
+
   onMessage(ws, raw) {
     this.ensureHydrated();
     if (byteSize(raw) > MAX_PAYLOAD_BYTES) {
@@ -325,54 +371,25 @@ export class ChatEngine {
       return;
     }
 
-    if (event === 'create-room') {
-      if (!this.withinLimit(ws, 'requests', 15, 10000)) return fail('Too many requests. Try again shortly.');
-      const name = clean(data?.roomName, 2, 30);
-      const owner = clean(data?.owner, 2, 20);
-      const maxUsers = data?.maxUsers;
-      if (!name || !owner) return fail('Use 2–20 characters for your name and 2–30 for the room.');
-      if (!Number.isInteger(maxUsers) || maxUsers < 2 || maxUsers > 100) {
-        return fail('Room capacity must be between 2 and 100.');
+    if (['check-create-room', 'check-join-room', 'create-room', 'join-room'].includes(event)) {
+      const preflight = event.startsWith('check-');
+      if (!this.withinLimit(ws, preflight ? 'preflights' : 'requests', preflight ? 5 : 15, 10000)) return fail('Too many requests. Try again shortly.');
+      const operation = preflight ? event.slice(6) : event;
+      const error = this.validateAccess(ws, operation, data);
+      if (error) return fail(error);
+      if (preflight) { ack({ ok: true }); return; }
+      if (operation === 'create-room') {
+        const name = data.roomName.trim();
+        const owner = data.owner.trim();
+        const id = name.toLowerCase();
+        const att = this.getAttachment(ws);
+        const ownerRoom = { id, name, owner, maxUsers: data.maxUsers, salt: data.salt, verifier: data.verifier };
+        const room = { ...ownerRoom, ownerId: att.id, users: [], typing: new Map() };
+        this.rooms.set(id, room);
+        this.join(ws, room, owner, ownerRoom);
+      } else {
+        this.join(ws, this.rooms.get(data.roomId), data.username.trim());
       }
-      if (
-        data.password !== undefined ||
-        data.isPrivate === false ||
-        data.version !== 1 ||
-        !decodeBase64Exact(data.salt, 32) ||
-        !decodeBase64Exact(data.verifier, 32)
-      ) {
-        return fail('Refresh Open Chat to create a password-protected encrypted room.');
-      }
-      if (this.rooms.size >= MAX_ROOMS) return fail('All 101 room slots are in use. Try again later.');
-      const id = name.toLowerCase();
-      if (this.rooms.has(id)) return fail('That room name is already taken.');
-      const att = this.getAttachment(ws);
-      const ownerRoom = { id, name, owner, maxUsers, salt: data.salt, verifier: data.verifier };
-      const room = { ...ownerRoom, ownerId: att.id, users: [], typing: new Map() };
-      this.rooms.set(id, room);
-      this.join(ws, room, owner, ownerRoom);
-      ack({ ok: true });
-      return;
-    }
-
-    if (event === 'join-room') {
-      if (!this.withinLimit(ws, 'requests', 15, 10000)) return fail('Too many requests. Try again shortly.');
-      const att = this.getAttachment(ws);
-      const room = typeof data?.roomId === 'string' ? this.rooms.get(data.roomId) : null;
-      const username = clean(data?.username, 2, 20);
-      if (!room) return fail('This room has closed.');
-      if (att.roomId === room.id) return fail('You are already in this room.');
-      if (!username) return fail('Your name must be between 2 and 20 characters.');
-      if (room.users.some(user => user.username.toLowerCase() === username.toLowerCase())) {
-        return fail('That name is already in this room.');
-      }
-      if (room.users.length >= room.maxUsers) return fail('This room is full.');
-      const suppliedVerifier = decodeBase64Exact(data.verifier, 32);
-      const expectedVerifier = decodeBase64Exact(room.verifier, 32);
-      if (data.password !== undefined || !constantTimeEqual(expectedVerifier, suppliedVerifier)) {
-        return fail('That password is incorrect.');
-      }
-      this.join(ws, room, username);
       ack({ ok: true });
       return;
     }

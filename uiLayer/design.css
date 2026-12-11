@@ -72,6 +72,8 @@ input[type="checkbox"] { width: 18px; height: 18px; accent-color: var(--primary)
 .topbar { min-height: 96px; display: flex; align-items: center; justify-content: space-between; gap: 16px; border-bottom: 1px solid var(--border); }
 .brand { display: inline-flex; gap: 11px; align-items: center; font-size: 19px; font-weight: 700; letter-spacing: -.5px; text-decoration: none; }
 .brand svg { width: 27px; height: 27px; }
+.menu-btn, .menu-backdrop, .menu-header, .menu-label, .menu-link { display: none; }
+.menu-theme { display: contents; }
 .topbar-actions { display: flex; align-items: center; gap: 20px; }
 .site-stats { display: flex; align-items: center; gap: 16px; font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; }
 .site-stats > span { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
@@ -165,13 +167,21 @@ dialog label:not(.checkbox-row) { display: block; margin: 18px 0 7px; font-size:
 .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
 @media (max-width: 600px) {
   .lobby-container { padding: 0 20px 24px; }
-  .topbar { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 16px; min-height: 112px; padding: 18px 0; }
-  .topbar-actions { display: contents; }
-  .topbar-actions > .icon-btn { grid-column: 2; grid-row: 1; }
-  .site-stats { grid-column: 1 / -1; grid-row: 2; gap: 16px; flex-wrap: wrap; }
+  .desktop-brand { display: none; }
+  .topbar { min-height: 56px; padding: 12px 0 0; border-bottom: 0; justify-content: flex-end; }
+  .menu-btn { display: inline-flex; }
+  .menu-backdrop:not([hidden]) { display: block; position: fixed; inset: 0; z-index: 19; background: var(--overlay); }
+  .topbar-actions { display: none; }
+  .topbar-actions.open { position: fixed; inset: 0 0 0 auto; z-index: 20; width: min(100%, 300px); height: 100dvh; overflow-y: auto; background: var(--surface); border-left: 1px solid var(--border); padding: 20px; display: flex; flex-direction: column; align-items: stretch; gap: 20px; box-shadow: var(--shadow); }
+  .menu-header { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding-bottom: 16px; border-bottom: 1px solid var(--border); }
+  .menu-header .icon-btn { background: transparent; border-color: transparent; }
+  .topbar-actions.open .site-stats { flex-direction: column; align-items: flex-start; gap: 10px; padding: 4px 0; }
+  .topbar-actions.open .site-stats > span + span { border-left: 0; padding-left: 0; }
+  .menu-theme { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 14px 0; border-top: 1px solid var(--border); border-bottom: 1px solid var(--border); }
+  .menu-label { display: inline; font-size: 14px; font-weight: 600; }
+  .menu-link { display: inline-flex; align-items: center; min-height: 44px; font-size: 14px; color: var(--muted); text-underline-offset: 4px; }
   .brand { font-size: 17px; }
-  .topbar-actions { gap: 10px; }
-  .lobby-heading { padding: 38px 0 30px; }
+  .lobby-heading { padding: 16px 0 24px; }
   .lobby-heading h1 { letter-spacing: -1.2px; }
   .lobby-actions { flex-wrap: wrap; }
   .search-box { flex-basis: 100%; }

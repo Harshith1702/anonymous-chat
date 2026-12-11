@@ -16,5 +16,10 @@ for (const theme of ['light', 'dark']) {
     expect(result.violations.map(v => ({ id: v.id, impact: v.impact, targets: v.nodes.map(n => n.target) }))).toEqual([]);
     await page.keyboard.press('Escape');
     await expect(page.locator('#createRoomBtn')).toBeFocused();
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.locator('#menuBtn').click();
+    const mobileMenuResult = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21aa']).analyze();
+    expect(mobileMenuResult.violations.map(v => ({ id: v.id, impact: v.impact, targets: v.nodes.map(n => n.target) }))).toEqual([]);
+    await page.keyboard.press('Escape');
   });
 }

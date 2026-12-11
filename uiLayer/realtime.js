@@ -11,6 +11,10 @@
   const input = $('message-input');
   const createDialog = $('createRoomModal');
   const joinDialog = $('joinRoomModal');
+  const menuBtn = $('menuBtn');
+  const topbarMenu = $('topbarMenu');
+  const menuBackdrop = $('menuBackdrop');
+  const closeMenuBtn = $('closeMenuBtn');
   const timeFormat = new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute: '2-digit' });
   let currentRoom = null;
   let username = '';
@@ -51,6 +55,26 @@
   setTheme(document.documentElement.dataset.theme);
   document.querySelectorAll('.js-theme-toggle').forEach(button => button.addEventListener('click', () => setTheme(document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark')));
   window.addEventListener('storage', event => { if (event.key === 'theme' && ['light', 'dark'].includes(event.newValue)) setTheme(event.newValue); });
+  function setMenuOpen(open, restoreFocus = false) {
+    topbarMenu.classList.toggle('open', open);
+    menuBackdrop.hidden = !open;
+    menuBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
+    if (open) {
+      topbarMenu.setAttribute('role', 'dialog');
+      topbarMenu.setAttribute('aria-modal', 'true');
+      topbarMenu.setAttribute('aria-label', 'Menu');
+      closeMenuBtn.focus();
+    } else {
+      topbarMenu.removeAttribute('role');
+      topbarMenu.removeAttribute('aria-modal');
+      topbarMenu.removeAttribute('aria-label');
+      if (restoreFocus) menuBtn.focus();
+    }
+  }
+  menuBtn.addEventListener('click', () => setMenuOpen(true));
+  closeMenuBtn.addEventListener('click', () => setMenuOpen(false, true));
+  menuBackdrop.addEventListener('click', () => setMenuOpen(false, true));
+  matchMedia('(max-width: 600px)').addEventListener('change', event => { if (!event.matches && topbarMenu.classList.contains('open')) setMenuOpen(false); });
   document.querySelectorAll('[data-close]').forEach(button => button.addEventListener('click', () => button.closest('dialog').close()));
   function concealPassword(button) {
     const field = $(button.dataset.passwordToggle);
@@ -337,6 +361,7 @@
     $('roomTitle').textContent = '';
     $('roomSubtitle').textContent = '';
     resetMessages();
+    setMenuOpen(false);
     document.querySelectorAll('dialog[open]').forEach(dialog => dialog.close());
     chatView.hidden = true;
     lobby.hidden = false;
@@ -391,7 +416,11 @@
     else if (matchMedia('(max-width: 768px)').matches) panel.showModal();
     else panel.show();
   });
-  document.addEventListener('keydown', event => { if (event.key === 'Escape' && $('infoPanel').open) $('infoPanel').close(); });
+  document.addEventListener('keydown', event => {
+    if (event.key !== 'Escape') return;
+    if (topbarMenu.classList.contains('open')) setMenuOpen(false, true);
+    else if ($('infoPanel').open) $('infoPanel').close();
+  });
   const scrollBottom = () => { scroller.scrollTop = scroller.scrollHeight; $('newMessages').hidden = true; };
   $('newMessages').addEventListener('click', scrollBottom);
   scroller.addEventListener('scroll', () => { if (scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 80) $('newMessages').hidden = true; }, { passive: true });
@@ -476,6 +505,7 @@
     joinedSinceConnect = true;
     resetMessages();
     updateRoom(room);
+    setMenuOpen(false);
     createDialog.close(); joinDialog.close();
     $('roomPassword').value = ''; $('joinPassword').value = '';
     lobby.hidden = true; chatView.hidden = false;

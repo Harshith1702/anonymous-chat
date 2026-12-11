@@ -39,3 +39,23 @@ test('public routes serve full pages without redirect loops and missing routes r
     expect((await request.get(path)).status()).toBe(200);
   }
 });
+
+test('mobile lobby hides topbar logo and extra row behind hamburger menu with logo inside', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/');
+  await expect(page.locator('.desktop-brand')).not.toBeVisible();
+  await expect(page.locator('#topbarMenu')).not.toBeVisible();
+  await expect(page.locator('#menuBtn')).toBeVisible();
+  await page.locator('#menuBtn').click();
+  await expect(page.locator('#topbarMenu')).toBeVisible();
+  await expect(page.locator('#topbarMenu .brand')).toBeVisible();
+  await expect(page.locator('#topbarMenu .brand')).toHaveText(/Open Chat/);
+  await expect(page.locator('#topbarMenu [data-online-count]')).toHaveText(/^\d[\d,]*$/);
+  await expect(page.locator('#topbarMenu [data-unique-visitors]')).toBeVisible();
+  await expect(page.locator('#topbarMenu .js-theme-toggle')).toBeVisible();
+  await expect(page.locator('#topbarMenu .menu-link')).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#topbarMenu')).not.toBeVisible();
+  await expect(page.locator('#menuBtn')).toBeFocused();
+});

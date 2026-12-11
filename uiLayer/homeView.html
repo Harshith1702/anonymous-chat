@@ -23,7 +23,7 @@
   <meta name="color-scheme" content="light dark">
   <title>Open Chat | Private, temporary chat rooms</title>
   <script src="/theme.js?v=1"></script>
-  <link rel="stylesheet" href="/design.css?v=6">
+  <link rel="stylesheet" href="/design.css?v=7">
   <script src="/visitor-stats.js?v=1" defer></script>
   <script src="/access-check.js?v=1" defer></script>
   <script src="/ws-client.js?v=1" defer></script>
@@ -51,7 +51,14 @@
     <div class="lobby-container">
       <header class="topbar">
         <a class="brand" href="/" aria-label="Open Chat home"><svg><use href="#i-chat"/></svg><span>Open Chat</span></a>
-        <div class="topbar-actions"><div class="site-stats" aria-label="Site activity"><span class="online-stat" title="Currently connected chat tabs">Online <strong data-online-count>...</strong></span><span title="All-time browsers counted since this feature launched. Clearing cookies or switching browsers may count again.">Unique visitors <strong data-unique-visitors>...</strong></span></div><span class="connection-status sr-only" role="status">Connecting…</span><button class="icon-btn js-theme-toggle" aria-label="Switch theme"><svg><use href="#i-sun"/></svg></button></div>
+        <div class="topbar-actions">
+          <div class="site-stats" aria-label="Site activity">
+            <span class="online-stat" title="Currently connected chat tabs"><strong data-online-count>...</strong> online</span>
+            <span title="All-time browsers counted since this feature launched. Clearing cookies or switching browsers may count again."><strong data-unique-visitors>...</strong> unique visitors</span>
+          </div>
+          <span class="connection-status sr-only" role="status">Connecting…</span>
+          <button class="icon-btn js-theme-toggle" aria-label="Switch theme"><svg><use href="#i-sun"/></svg></button>
+        </div>
       </header>
       <section class="lobby-heading" aria-labelledby="lobbyTitle">
         <h1 id="lobbyTitle">Chat rooms</h1>

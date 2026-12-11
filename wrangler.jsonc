@@ -15,6 +15,10 @@
       {
         "name": "CHAT_COORDINATOR",
         "class_name": "ChatCoordinator"
+      },
+      {
+        "name": "SITE_METRICS",
+        "class_name": "SiteMetrics"
       }
     ]
   },
@@ -24,7 +28,8 @@
       "new_sqlite_classes": [
         "ChatCoordinator"
       ]
-    }
+    },
+    { "tag": "v2", "new_sqlite_classes": ["SiteMetrics"] }
   ],
   "vars": {
     "ALLOWED_ORIGINS": "https://chat.harshithp.me",
@@ -43,7 +48,7 @@
       "routes": [],
       "vars": { "ALLOWED_ORIGINS": "http://127.0.0.1:4175", "TURNSTILE_SITE_KEY": "", "TURNSTILE_HOSTNAME": "localhost" },
       "durable_objects": {
-        "bindings": [{ "name": "CHAT_COORDINATOR", "class_name": "ChatCoordinator" }]
+        "bindings": [{ "name": "CHAT_COORDINATOR", "class_name": "ChatCoordinator" }, { "name": "SITE_METRICS", "class_name": "SiteMetrics" }]
       }
     }
   }

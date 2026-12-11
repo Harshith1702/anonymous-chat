@@ -1,5 +1,7 @@
 import { ChatEngine } from './chat-engine.mjs';
 import { verifyTurnstile } from './turnstile.mjs';
+import { visitorCookie, visitorHash } from './site-metrics.mjs';
+export { SiteMetrics } from './site-metrics.mjs';
 import {
   applySecurityHeaders,
   isOriginAllowed,
@@ -74,6 +76,25 @@ export default {
       env.RENDER_EXTERNAL_URL || env.PUBLIC_URL
     );
     const url = new URL(request.url);
+
+    if (url.pathname === '/api/visitors') {
+      if (!['GET', 'POST'].includes(request.method)) return new Response('Method Not Allowed', { status: 405 });
+      if (request.method === 'POST' && request.headers.get('origin') !== url.origin) {
+        return new Response('Forbidden origin', { status: 403 });
+      }
+      const visitor = request.method === 'POST' ? visitorCookie(request) : null;
+      try {
+        const stub = env.SITE_METRICS.get(env.SITE_METRICS.idFromName('all-time'));
+        const result = await stub.fetch(new Request('https://metrics.internal/', {
+          method: request.method, body: visitor ? await visitorHash(visitor.id) : undefined,
+        }));
+        const headers = new Headers({ 'Content-Type': 'application/json', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' });
+        if (visitor && result.ok) headers.set('Set-Cookie', visitor.cookie);
+        return new Response(result.body, { status: result.status, headers });
+      } catch {
+        return Response.json({ error: 'Visitor count unavailable' }, { status: 503, headers: { 'Cache-Control': 'no-store' } });
+      }
+    }
 
     if (url.pathname === '/site-config.json' && ['GET', 'HEAD'].includes(request.method)) {
       return Response.json({ turnstileSiteKey: env.TURNSTILE_SITE_KEY || '' }, {

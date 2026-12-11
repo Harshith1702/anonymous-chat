@@ -1,5 +1,28 @@
 const { test, expect } = require('@playwright/test');
 
+test('header counters count a browser once across reloads and tabs, and update presence after closing a tab', async ({ browser, baseURL }) => {
+  const context = await browser.newContext({ baseURL });
+  const first = await context.newPage();
+  try {
+    await first.goto('/');
+    await expect(first.locator('[data-online-count]')).toHaveText(/^\d[\d,]*$/);
+    await expect(first.locator('[data-unique-visitors]')).toHaveText(/^\d[\d,]*$/);
+    const initialUnique = await first.locator('[data-unique-visitors]').textContent();
+    await first.reload();
+    await expect(first.locator('[data-unique-visitors]')).toHaveText(initialUnique);
+    const second = await context.newPage();
+    await second.goto('/');
+    await expect(second.locator('[data-unique-visitors]')).toHaveText(initialUnique);
+    await expect(first.locator('[data-online-count]')).toHaveText('2');
+    await second.close();
+    await expect(first.locator('[data-online-count]')).toHaveText('1');
+    await first.setViewportSize({ width: 320, height: 850 });
+    expect(await first.evaluate(() => document.documentElement.scrollWidth > innerWidth)).toBe(false);
+    const wrongOrigin = await context.request.post('/api/visitors', { headers: { Origin: 'https://unrelated.example' } });
+    expect(wrongOrigin.status()).toBe(403);
+  } finally { await context.close(); }
+});
+
 test('public routes serve full pages without redirect loops and missing routes retain HTTP 404', async ({ page, request }) => {
   for (const [path, status, title] of [
     ['/', 200, /Open Chat \| Private/],

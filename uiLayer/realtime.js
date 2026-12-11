@@ -458,6 +458,8 @@
   });
   socket.on('room-deleted', id => { if (currentRoom?.id === id) { showLobby(); notify('The host left and closed this room.'); } });
   function connectionState(connected) {
+    document.querySelector('.site-stats').classList.toggle('connected', connected);
+    if (!connected) document.querySelector('[data-online-count]').textContent = '...';
     document.querySelectorAll('.connection-status').forEach(status => { status.textContent = connected ? 'Connected' : 'Reconnecting…'; status.classList.toggle('connected', connected); });
     $('createRoomBtn').disabled = !connected || accessBusy;
     input.disabled = !connected || !currentRoom || !roomKey;
@@ -472,6 +474,11 @@
   });
   socket.on('disconnect', () => { showLobby(); connectionState(false); notify('Connection lost. This room session was cleared. Reconnecting…'); });
   socket.on('connect_error', () => connectionState(false));
+  socket.on('site-stats', stats => {
+    if (socket.connected && Number.isSafeInteger(stats?.online) && stats.online >= 0) {
+      document.querySelector('[data-online-count]').textContent = new Intl.NumberFormat().format(stats.online);
+    }
+  });
   window.addEventListener('pagehide', () => { showLobby(); socket.disconnect(); username = ''; });
   window.addEventListener('pageshow', event => { if (event.persisted) location.reload(); });
 })();

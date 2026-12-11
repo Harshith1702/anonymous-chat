@@ -2,6 +2,22 @@ const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const { verifyTurnstile } = require('../src/turnstile.mjs');
 const { ChatCoordinator } = require('../src/worker.mjs');
+const { SiteMetrics, visitorHash, visitorCookie } = require('../src/site-metrics.mjs');
+
+test('visitor totals deduplicate cookies and survive object recreation without storing raw identifiers', async () => {
+  const stored = new Map();
+  const storage = { get: async key => stored.get(key), put: async entries => { for (const [key, value] of Object.entries(entries)) stored.set(key, value); }, transaction: async fn => fn(storage) };
+  const visitor = visitorCookie(new Request('https://chat.harshithp.me'));
+  assert.match(visitor.cookie, /HttpOnly; SameSite=Strict; Secure/);
+  assert.equal(visitorCookie(new Request('https://chat.harshithp.me', { headers: { cookie: visitor.cookie.split(';')[0] } })).id, visitor.id);
+  const hash = await visitorHash(visitor.id);
+  const visit = object => object.fetch(new Request('https://internal/', { method: 'POST', body: hash })).then(r => r.json());
+  const object = new SiteMetrics({ storage });
+  assert.equal((await visit(object)).uniqueVisitors, 1);
+  assert.equal((await visit(new SiteMetrics({ storage }))).uniqueVisitors, 1);
+  assert.equal(JSON.stringify([...stored]).includes(visitor.id), false);
+  assert.equal((await object.fetch(new Request('https://internal/', { method: 'POST', body: 'invalid' }))).status, 400);
+});
 
 test('Turnstile fails closed for missing, forged, expired, wrong-host and wrong-action tokens', async () => {
   const verify = (token, payload, secret = 'test-secret') => verifyTurnstile(token, secret, 'chat.harshithp.me', 'join-room',

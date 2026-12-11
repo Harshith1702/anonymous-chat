@@ -254,6 +254,12 @@ export class ChatEngine {
     this.socketsById.set(id, ws);
     this.sendFrame(ws, 'welcome', { id });
     this.lobby(ws);
+    this.publishPresence();
+  }
+
+  publishPresence() {
+    const active = [...this.socketsById.values()];
+    for (const ws of active) this.sendFrame(ws, 'site-stats', { online: active.length });
   }
 
   closeClient(ws, code = 1008, reason = 'Closed') {
@@ -282,6 +288,7 @@ export class ChatEngine {
     this.leave(ws);
     this.socketsById.delete(att.id);
     this.volatile.delete(ws);
+    this.publishPresence();
   }
 
   onMessage(ws, raw) {

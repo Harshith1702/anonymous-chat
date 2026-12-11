@@ -150,6 +150,23 @@ async function fixture(t, options = {}) {
   return { wss, engine, client, create, join, send, envelope, secrets, wire, baseURL };
 }
 
+test('preflight validates credentials without granting access, and final joining rechecks changed capacity', async t => {
+  const f = await fixture(t);
+  const host = await f.client();
+  const guest = await f.client();
+  const other = await f.client();
+  await f.create(host, 'Preflight room', { maxUsers: 2 });
+  const data = { roomId: 'preflight room', username: 'Guest', verifier: f.secrets.get('preflight room').verifier };
+  assert.match((await guest.request('check-join-room', { ...data, verifier: 'A'.repeat(44) })).error, /password is incorrect/);
+  assert.match((await guest.request('check-join-room', { ...data, username: 'Host' })).error, /name is already/);
+  assert.deepEqual(await guest.request('check-join-room', data), { ok: true });
+  assert.equal(f.engine.rooms.get('preflight room').users.length, 1);
+  assert.ok((await guest.request('chat-message', {})).error);
+  await f.join(other, 'preflight room', 'Other');
+  assert.match((await guest.request('join-room', data)).error, /room is full/);
+  assert.equal(f.engine.rooms.get('preflight room').users.length, 2);
+});
+
 test('creation joins atomically; discovery exposes salt but no password, key, or join verifier', async t => {
   const f = await fixture(t);
   const host = await f.client();

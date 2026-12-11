@@ -154,7 +154,7 @@
   }
   $('createRoomBtn').addEventListener('click', openCreate);
   $('emptyCreateBtn').addEventListener('click', openCreate);
-  async function submitRoom(event, action) {
+  async function submitRoom(event, prepare) {
     event.preventDefault();
     const form = event.currentTarget;
     const button = form.querySelector('.form-submit');
@@ -163,14 +163,23 @@
     $('createRoomBtn').disabled = true;
     const label = button.textContent;
     button.disabled = true;
-    button.textContent = 'Verifying…';
+    const attempt = accessAttempt;
+    const active = () => form.closest('dialog').open && attempt === accessAttempt;
+    button.textContent = 'Checking…';
+    form.querySelectorAll('input').forEach(field => { field.disabled = true; });
     form.setAttribute('aria-busy', 'true');
     form.querySelector('.form-error').textContent = '';
     try {
-      const turnstileToken = await window.roomAccessCheck(form, form.id === 'createForm' ? 'create-room' : 'join-room');
-      if (!form.closest('dialog').open) return;
-      button.textContent = 'Unlocking…';
-      await action(turnstileToken);
+      const prepared = await prepare();
+      if (!prepared || !active()) return;
+      await request('check-' + prepared.type, prepared.data);
+      if (!active()) return;
+      button.textContent = 'Verifying…';
+      const turnstileToken = await window.roomAccessCheck(form, prepared.type);
+      if (!active()) return;
+      button.textContent = prepared.type === 'create-room' ? 'Creating…' : 'Joining…';
+      pendingKey = prepared.key;
+      await request(prepared.type, { ...prepared.data, turnstileToken });
     }
     catch (error) {
       if (!currentRoom) {
@@ -179,28 +188,24 @@
       }
       form.querySelector('.form-error').textContent = error.message;
     }
-    finally { form.removeAttribute('aria-busy'); accessBusy = false; button.disabled = false; button.textContent = label; $('createRoomBtn').disabled = !socket.connected; }
+    finally { form.querySelectorAll('input').forEach(field => { field.disabled = false; }); form.removeAttribute('aria-busy'); accessBusy = false; button.disabled = false; button.textContent = label; $('createRoomBtn').disabled = !socket.connected; }
   }
-  $('createForm').addEventListener('submit', event => submitRoom(event, async turnstileToken => {
+  $('createForm').addEventListener('submit', event => submitRoom(event, async () => {
     const attempt = accessAttempt;
     username = $('createUsername').value.trim();
     const salt = RoomCrypto.createSalt();
     const credentials = await RoomCrypto.derive($('roomPassword').value, salt);
     if (!createDialog.open || attempt !== accessAttempt) return;
-    $('roomPassword').value = '';
-    pendingKey = credentials.key;
-    await request('create-room', { roomName: $('newRoomName').value.trim(), owner: username, maxUsers: Number($('maxUsers').value), version: 1, salt, verifier: credentials.verifier, turnstileToken });
+    return { type: 'create-room', key: credentials.key, data: { roomName: $('newRoomName').value.trim(), owner: username, maxUsers: Number($('maxUsers').value), version: 1, salt, verifier: credentials.verifier } };
   }));
-  $('joinForm').addEventListener('submit', event => submitRoom(event, async turnstileToken => {
+  $('joinForm').addEventListener('submit', event => submitRoom(event, async () => {
     const attempt = accessAttempt;
     const target = selectedRoom;
     username = $('joinUsername').value.trim();
     if (target?.encryption?.version !== 1) throw new Error('This room uses an outdated version. Ask the host to create a new room.');
     const credentials = await RoomCrypto.derive($('joinPassword').value, target.encryption.salt);
     if (!joinDialog.open || attempt !== accessAttempt) return;
-    $('joinPassword').value = '';
-    pendingKey = credentials.key;
-    await request('join-room', { roomId: target.id, username, verifier: credentials.verifier, turnstileToken });
+    return { type: 'join-room', key: credentials.key, data: { roomId: target.id, username, verifier: credentials.verifier } };
   }));
   for (const dialog of [createDialog, joinDialog]) dialog.addEventListener('close', () => {
     $('roomPassword').value = '';

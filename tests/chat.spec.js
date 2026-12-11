@@ -151,6 +151,54 @@ for (const theme of ['light', 'dark']) {
   }
 }
 
+test('Turnstile starts only after valid room details and is followed by a fresh room check', async ({ browser }) => {
+  const hostContext = await browser.newContext();
+  const guestContext = await browser.newContext();
+  const host = await hostContext.newPage();
+  const guest = await guestContext.newPage();
+  try {
+    await ready(host);
+    await ready(guest);
+    await create(host, 'Validation order');
+    await guest.evaluate(() => {
+      window.__challengeCalls = 0;
+      window.roomAccessCheck = () => {
+        window.__challengeCalls++;
+        return new Promise(resolve => { window.__releaseChallenge = () => resolve(''); });
+      };
+    });
+    await guest.locator('#createRoomBtn').click();
+    await guest.locator('#createUsername').fill('Guest');
+    await guest.locator('#newRoomName').fill('Validation order');
+    await guest.locator('#roomPassword').fill(testPassword);
+    await guest.locator('#confirmCreateRoom').click();
+    await expect(guest.locator('#createForm .form-error')).toHaveText('That room name is already taken.');
+    expect(await guest.evaluate(() => window.__challengeCalls)).toBe(0);
+    await guest.keyboard.press('Escape');
+    await join(guest, 'Validation order', 'Guest', 'wrong password for test');
+    await expect(guest.locator('#joinForm .form-error')).toHaveText('That password is incorrect.');
+    expect(await guest.evaluate(() => window.__challengeCalls)).toBe(0);
+    await guest.locator('#joinUsername').fill('Host');
+    await guest.locator('#joinPassword').fill(testPassword);
+    await guest.locator('#confirmJoinRoom').click();
+    await expect(guest.locator('#joinForm .form-error')).toHaveText('That name is already in this room.');
+    expect(await guest.evaluate(() => window.__challengeCalls)).toBe(0);
+    await guest.locator('#joinUsername').fill('Guest');
+    await guest.locator('#confirmJoinRoom').click();
+    await guest.waitForFunction(() => window.__challengeCalls === 1);
+    await expect(guest.locator('#chat-view')).not.toBeVisible();
+    await expect(guest.locator('#joinUsername')).toBeDisabled();
+    await host.locator('#leaveRoomBtn').click();
+    await host.locator('#confirmAction').click();
+    await guest.evaluate(() => window.__releaseChallenge());
+    await expect(guest.locator('#joinForm .form-error')).toHaveText('This room has closed.');
+    await expect(guest.locator('#chat-view')).not.toBeVisible();
+  } finally {
+    await hostContext.close();
+    await guestContext.close();
+  }
+});
+
 test('two people: private-room errors, safe messages, typing, clear, and host departure', async ({ browser }) => {
   const hostContext = await browser.newContext();
   const guestContext = await browser.newContext();

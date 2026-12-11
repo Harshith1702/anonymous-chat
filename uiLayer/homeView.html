@@ -28,7 +28,7 @@
   <script src="/access-check.js?v=3" defer></script>
   <script src="/ws-client.js?v=2" defer></script>
   <script src="/room-crypto.js?v=1" defer></script>
-  <script src="/realtime.js?v=12" defer></script>
+  <script src="/realtime.js?v=13" defer></script>
 </head>
 <body>
   <svg class="svg-defs" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><defs>
@@ -120,7 +120,7 @@
       <label for="createUsername">Your name</label><input id="createUsername" name="username" placeholder="Enter your name" minlength="2" maxlength="20" autocomplete="nickname" required>
       <label for="newRoomName">Room name</label><input id="newRoomName" name="room" placeholder="Give your room a name" minlength="2" maxlength="30" required>
       <label for="maxUsers">Room capacity <span class="muted">(2–100 people)</span></label><input type="number" id="maxUsers" value="10" min="2" max="100" required>
-      <div id="passwordGroup"><label for="roomPassword">Room password</label><div class="password-field"><input type="password" id="roomPassword" minlength="12" maxlength="128" autocomplete="off" autocapitalize="off" spellcheck="false" required aria-describedby="passwordHelp"><button type="button" class="btn-secondary password-toggle" data-password-toggle="roomPassword" aria-controls="roomPassword" aria-label="Show room password" aria-pressed="false">Show</button></div><p id="passwordHelp" class="form-note">Use a unique passphrase of at least 12 characters. Passwords are case-sensitive; spaces count.</p><label for="confirmRoomPassword">Confirm room password</label><div class="password-field"><input type="password" id="confirmRoomPassword" minlength="12" maxlength="128" autocomplete="off" autocapitalize="off" spellcheck="false" required><button type="button" class="btn-secondary password-toggle" data-password-toggle="confirmRoomPassword" aria-controls="confirmRoomPassword" aria-label="Show confirm room password" aria-pressed="false">Show</button></div></div>
+      <div id="passwordGroup"><label for="roomPassword">Room password</label><div class="password-field"><input type="password" id="roomPassword" minlength="12" maxlength="128" autocomplete="off" autocapitalize="off" spellcheck="false" required aria-describedby="passwordHelp"><button type="button" class="btn-secondary password-toggle" data-password-toggle="roomPassword" aria-controls="roomPassword" aria-label="Show room password" aria-pressed="false">Show</button></div><p id="passwordHelp" class="form-note">Use a unique passphrase of at least 12 characters. Passwords are case-sensitive; spaces count.</p></div>
       <div class="security-check" hidden aria-label="Cloudflare security verification"></div>
       <p class="form-error" role="alert"></p>
       <p class="form-note">You're the host. Leaving will close this room for everyone.</p>

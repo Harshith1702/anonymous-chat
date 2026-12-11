@@ -109,7 +109,6 @@ async function create(page, name, password = testPassword) {
   await page.locator('#createForm').getByLabel('Your name', { exact: true }).fill('Host');
   await page.getByLabel('Room name', { exact: true }).fill(name);
   await page.locator('#createForm').getByLabel('Room password', { exact: true }).fill(password);
-  await page.locator('#confirmRoomPassword').fill(password);
   await page.locator('#confirmCreateRoom').click();
   await expect(page.locator('#chat-view')).toBeVisible({ timeout: 15000 });
 }
@@ -152,7 +151,7 @@ for (const theme of ['light', 'dark']) {
   }
 }
 
-test('password confirmation and reveal work before any challenge, and exact passwords join across browsers', async ({ browser }) => {
+test('password reveal works before any challenge, and exact passwords join across browsers', async ({ browser }) => {
   const hostContext = await browser.newContext();
   const guestContext = await browser.newContext();
   const host = await hostContext.newPage();
@@ -165,17 +164,12 @@ test('password confirmation and reveal work before any challenge, and exact pass
     await host.locator('#createUsername').fill('Host');
     await host.locator('#newRoomName').fill('Exact password');
     await host.locator('#roomPassword').fill(password);
-    await host.locator('#confirmRoomPassword').fill('a different password');
     await host.getByRole('button', { name: 'Show room password', exact: true }).click();
     await expect(host.locator('#roomPassword')).toHaveAttribute('type', 'text');
     await expect(host.locator('#roomPassword')).toHaveValue(password);
     await host.locator('#confirmCreateRoom').click();
-    await expect(host.locator('#createForm .form-error')).toHaveText('The room passwords do not match.');
-    await host.locator('#confirmRoomPassword').fill(password);
-    await host.locator('#confirmCreateRoom').click();
     await expect(host.locator('#chat-view')).toBeVisible({ timeout: 15000 });
     await expect(host.locator('#roomPassword')).toHaveAttribute('type', 'password');
-    await expect(host.locator('#confirmRoomPassword')).toHaveValue('');
     await join(guest, 'Exact password', 'Guest', password);
     await expect(guest.locator('#chat-view')).toBeVisible({ timeout: 15000 });
     await host.locator('#message-input').fill('Same password, same encryption key');
@@ -204,7 +198,6 @@ test('Turnstile starts only after valid room details and is followed by a fresh 
     await guest.locator('#createUsername').fill('Guest');
     await guest.locator('#newRoomName').fill('Validation order');
     await guest.locator('#roomPassword').fill(testPassword);
-    await guest.locator('#confirmRoomPassword').fill(testPassword);
     await guest.locator('#confirmCreateRoom').click();
     await expect(guest.locator('#createForm .form-error')).toHaveText('That room name is already taken.');
     expect(await guest.evaluate(() => window.__challengeCalls)).toBe(0);
@@ -530,7 +523,6 @@ test('cancelled room requests cannot overwrite a later room key', async ({ page 
   await page.locator('#createUsername').fill('Host');
   await page.locator('#newRoomName').fill('Cancelled request');
   await page.locator('#roomPassword').fill(testPassword);
-  await page.locator('#confirmRoomPassword').fill(testPassword);
   await page.locator('#confirmCreateRoom').click();
   await page.waitForFunction(() => window.__accessSent);
   await page.keyboard.press('Escape');

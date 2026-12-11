@@ -255,7 +255,6 @@
     const password = $('roomPassword').value;
     const roomName = $('newRoomName').value.trim();
     const maxUsers = Number($('maxUsers').value);
-    if (password !== $('confirmRoomPassword').value) throw new Error('The room passwords do not match.');
     const salt = RoomCrypto.createSalt();
     const credentials = await RoomCrypto.derive(password, salt);
     if (!createDialog.open || attempt !== accessAttempt) return;
@@ -275,7 +274,6 @@
   }));
   for (const dialog of [createDialog, joinDialog]) dialog.addEventListener('close', () => {
     $('roomPassword').value = '';
-    $('confirmRoomPassword').value = '';
     $('joinPassword').value = '';
     dialog.querySelectorAll('[data-password-toggle]').forEach(concealPassword);
     if (!currentRoom) { accessAttempt++; pendingKey = null; }

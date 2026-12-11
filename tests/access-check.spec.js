@@ -16,7 +16,6 @@ async function openCreate(page) {
   await page.locator('#createUsername').fill('Test host');
   await page.locator('#newRoomName').fill('Loading ' + Date.now().toString(36));
   await page.locator('#roomPassword').fill('temporary room password');
-  await page.locator('#confirmRoomPassword').fill('temporary room password');
 }
 
 async function config(page) {

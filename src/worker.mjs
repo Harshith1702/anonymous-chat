@@ -31,7 +31,7 @@ export class ChatCoordinator {
     const [client, server] = Object.values(pair);
     this.ctx.acceptWebSocket(server);
     this.engine.onOpen(server);
-    return new Response(null, { status: 101, webSocket: client });
+    return new Response(null, { status: 101, webSocket: client, headers: { 'Cache-Control': 'no-store' } });
   }
 
   async webSocketMessage(ws, message) {

@@ -1,14 +1,15 @@
 {
   "name": "rtrp",
   "version": "1.0.0",
-  "description": "Open Chat Application - Real-time Socket.IO chat",
+  "description": "Temporary encrypted room chat with Cloudflare Workers and native WebSockets",
   "main": "rtrpServer.js",
   "scripts": {
     "start": "node rtrpServer.js",
-    "dev:cf": "wrangler dev",
+    "dev:cf": "wrangler dev --env test",
     "deploy": "wrangler deploy",
     "test": "node --test tests/*.test.js",
-    "test:ui": "playwright test"
+    "test:ui": "playwright test",
+    "test:load": "node tests/load-smoke.cjs"
   },
   "keywords": [],
   "author": "",
@@ -18,6 +19,7 @@
     "ws": "^8.23.2"
   },
   "devDependencies": {
+    "@axe-core/playwright": "^4.14.1",
     "@playwright/test": "^1.65.2",
     "wrangler": "^4.173.1"
   },

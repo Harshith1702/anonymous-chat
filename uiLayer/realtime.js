@@ -78,7 +78,9 @@
   function request(event, data) {
     return new Promise((resolve, reject) => {
       if (!socket.connected) return reject(new Error('Connection lost. Please wait for reconnection.'));
-      socket.timeout(5000).emit(event, data, (error, result) => {
+      const roomAccess = ['create-room', 'join-room', 'check-create-room', 'check-join-room', 'room-access-info'].includes(event);
+      const timeout = roomAccess ? 12000 : 5000;
+      socket.timeout(timeout).emit(event, data, (error, result) => {
         if (error) reject(Object.assign(new Error('No response yet. Check your connection and try again.'), { code: 'REQUEST_TIMEOUT' }));
         else if (result?.error) reject(new Error(result.error));
         else resolve(result);

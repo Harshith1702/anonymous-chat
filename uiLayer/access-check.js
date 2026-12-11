@@ -1,18 +1,31 @@
 (() => {
   'use strict';
-  const config = fetch('/site-config.json', { cache: 'no-store' }).then(async response => {
+  const config = fetch('/site-config.json', { cache: 'no-store', signal: AbortSignal.timeout(10000) }).then(async response => {
     if (!response.ok) throw new Error('Could not load security settings. Reload and try again.');
     return response.json();
   }).catch(() => ({ error: 'Could not load security settings. Reload and try again.' }));
   let apiReady;
   function loadApi() {
+    if (window.turnstile?.render) return Promise.resolve();
     if (apiReady) return apiReady;
     apiReady = new Promise((resolve, reject) => {
       const script = document.createElement('script');
-      const timer = setTimeout(() => reject(new Error('Security check could not load. Check your connection and try again.')), 15000);
-      script.src = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit';
-      script.onload = () => { clearTimeout(timer); resolve(); };
-      script.onerror = () => { clearTimeout(timer); apiReady = null; reject(new Error('Allow Cloudflare Turnstile to continue.')); };
+      let finished = false;
+      const finish = error => {
+        if (finished) return;
+        finished = true;
+        clearTimeout(timer);
+        delete window.openChatTurnstileReady;
+        if (error) { script.remove(); apiReady = null; reject(error); }
+        else resolve();
+      };
+      const timer = setTimeout(() => finish(new Error('Security check could not load. Check your connection and try again.')), 15000);
+      window.openChatTurnstileReady = () => {
+        if (window.turnstile?.render) finish();
+        else finish(new Error('Security check could not start. Please try again.'));
+      };
+      script.src = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit&onload=openChatTurnstileReady';
+      script.onerror = () => finish(new Error('Allow Cloudflare Turnstile to continue, then try again.'));
       document.head.append(script);
     });
     return apiReady;
@@ -21,27 +34,57 @@
     const { turnstileSiteKey, error } = await config;
     if (error) throw new Error(error);
     if (!turnstileSiteKey) return ''; // Local development only; production config enables enforcement.
-    await loadApi();
+    const dialog = form.closest('dialog');
+    if (!dialog.open) throw new Error('Security check cancelled.');
     const container = form.querySelector('.security-check');
+    const status = document.createElement('p');
+    status.className = 'security-status';
+    status.setAttribute('role', 'status');
+    status.textContent = 'Loading the Cloudflare security check…';
+    const host = document.createElement('div');
+    container.replaceChildren(status, host);
     container.hidden = false;
     return new Promise((resolve, reject) => {
       let widget;
+      let settled = false;
+      const removeWidget = () => {
+        if (widget === undefined) return;
+        try { window.turnstile.remove(widget); }
+        catch { host.replaceChildren(); }
+      };
       const finish = (error, token) => {
+        if (settled) return;
+        settled = true;
         clearTimeout(timer);
-        if (widget !== undefined) window.turnstile.remove(widget);
+        dialog.removeEventListener('close', cancelled);
+        removeWidget();
         container.hidden = true;
-        form.closest('dialog').removeEventListener('close', cancelled);
+        container.replaceChildren();
         error ? reject(error) : resolve(token);
       };
       const cancelled = () => finish(new Error('Security check cancelled.'));
-      const timer = setTimeout(() => finish(new Error('Security check timed out. Please try again.')), 120000);
-      form.closest('dialog').addEventListener('close', cancelled, { once: true });
-      widget = window.turnstile.render(container, {
-        sitekey: turnstileSiteKey, action, theme: document.documentElement.dataset.theme || 'auto',
-        callback: token => finish(null, token),
-        'error-callback': () => { finish(new Error('Security check failed. Please try again.')); return true; },
-        'expired-callback': () => finish(new Error('Security check expired. Please try again.')),
-      });
+      const timer = setTimeout(() => finish(new Error('Security check timed out. Check your connection and try again.')), 60000);
+      dialog.addEventListener('close', cancelled, { once: true });
+      loadApi().then(() => {
+        if (settled) return;
+        status.textContent = 'Complete the security check below to continue.';
+        widget = window.turnstile.render(host, {
+          sitekey: turnstileSiteKey, action, theme: document.documentElement.dataset.theme || 'auto',
+          size: host.getBoundingClientRect().width < 300 ? 'compact' : 'normal',
+          retry: 'never',
+          callback: token => finish(null, token),
+          'error-callback': code => {
+            const message = String(code) === '110200'
+              ? 'The security check is not configured for this domain.'
+              : 'Cloudflare could not complete the security check. Please try again.';
+            finish(new Error(message));
+            return true;
+          },
+          'expired-callback': () => finish(new Error('Security check expired. Please try again.')),
+          'timeout-callback': () => finish(new Error('Security check timed out. Please try again.')),
+        });
+        if (settled) removeWidget();
+      }).catch(() => finish(new Error('Security check could not load. Allow Cloudflare Turnstile and try again.')));
     });
   };
 })();

@@ -111,7 +111,7 @@ async function create(page, name, password = testPassword) {
   await page.locator('#createForm').getByLabel('Room password', { exact: true }).fill(password);
   await page.locator('#confirmRoomPassword').fill(password);
   await page.locator('#confirmCreateRoom').click();
-  await expect(page.locator('#chat-view')).toBeVisible();
+  await expect(page.locator('#chat-view')).toBeVisible({ timeout: 15000 });
 }
 
 async function join(page, name, username, password = testPassword) {

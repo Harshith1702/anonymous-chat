@@ -3,6 +3,37 @@ const assert = require('node:assert/strict');
 const { verifyTurnstile } = require('../src/turnstile.mjs');
 const { ChatCoordinator } = require('../src/worker.mjs');
 const { SiteMetrics, visitorHash, visitorCookie } = require('../src/site-metrics.mjs');
+const RoomCrypto = require('../uiLayer/room-crypto');
+
+test('production gate accepts correctly verified tokens, rejects replay, and still enforces room credentials', async t => {
+  const used = new Set();
+  t.mock.method(globalThis, 'fetch', async (_url, options) => {
+    const { response } = JSON.parse(options.body);
+    if (used.has(response)) return Response.json({ success: false, 'error-codes': ['timeout-or-duplicate'] });
+    used.add(response);
+    return Response.json({ success: true, hostname: 'chat.harshithp.me', action: response.startsWith('create') ? 'create-room' : 'join-room' });
+  });
+  const socket = () => ({ attachment: null, sent: [], serializeAttachment(x) { this.attachment = x; }, deserializeAttachment() { return this.attachment; }, send(x) { this.sent.push(JSON.parse(x)); } });
+  const host = socket(), guest = socket();
+  const coordinator = new ChatCoordinator({ getWebSockets: () => [host, guest] }, {
+    TURNSTILE_SITE_KEY: 'configured', TURNSTILE_SECRET_KEY: 'test-secret', TURNSTILE_HOSTNAME: 'chat.harshithp.me',
+  });
+  coordinator.engine.onOpen(host);
+  coordinator.engine.onOpen(guest);
+  const salt = RoomCrypto.createSalt();
+  const credentials = await RoomCrypto.derive('test room password', salt);
+  const send = (ws, type, data, id) => coordinator.webSocketMessage(ws, JSON.stringify({ type, data, id }));
+  const ack = (ws, id) => ws.sent.find(frame => frame.type === 'ack' && frame.id === id).data;
+  await send(host, 'create-room', { roomName: 'Verified room', owner: 'Host', maxUsers: 3, version: 1, salt, verifier: credentials.verifier, turnstileToken: 'create-once' }, 1);
+  assert.equal(ack(host, 1).ok, true);
+  await send(guest, 'join-room', { roomId: 'verified room', username: 'Guest', verifier: credentials.verifier, turnstileToken: 'create-once' }, 2);
+  assert.match(ack(guest, 2).error, /verification failed/);
+  await send(guest, 'join-room', { roomId: 'verified room', username: 'Guest', verifier: 'A'.repeat(44), turnstileToken: 'join-wrong-password' }, 3);
+  assert.match(ack(guest, 3).error, /password is incorrect/);
+  await send(guest, 'join-room', { roomId: 'verified room', username: 'Guest', verifier: credentials.verifier, turnstileToken: 'join-correct' }, 4);
+  assert.equal(ack(guest, 4).ok, true);
+  assert.equal(coordinator.engine.rooms.get('verified room').users.length, 2);
+});
 
 test('visitor totals deduplicate cookies and survive object recreation without storing raw identifiers', async () => {
   const stored = new Map();

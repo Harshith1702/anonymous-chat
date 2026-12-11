@@ -32,6 +32,9 @@ body { margin: 0; background: var(--bg); color: var(--text); font-size: 15px; li
 .document-page section p { margin-top: 14px; }
 .document-page .btn-primary { margin: 8px 0 24px; }
 .security-check { margin: 16px 0; min-height: 65px; }
+.password-field { display: flex; gap: 8px; }
+.password-field input { flex: 1; min-width: 0; }
+.password-toggle { flex-shrink: 0; min-width: 62px; padding: 8px 12px; font-size: 13px; }
 [aria-busy="true"] .form-submit { cursor: progress; }
 [hidden] { display: none !important; }
 .svg-defs { position: absolute; width: 0; height: 0; overflow: hidden; }

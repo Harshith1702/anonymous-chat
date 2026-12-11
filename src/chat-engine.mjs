@@ -321,6 +321,7 @@ export class ChatEngine {
       const room = typeof data?.roomId === 'string' ? this.rooms.get(data.roomId) : null;
       const username = clean(data?.username, 2, 20);
       if (!room) return ('This room has closed.');
+      if (data.salt !== undefined && data.salt !== room.salt) return 'The room encryption settings changed. Close this dialog and join again.';
       if (att.roomId === room.id) return ('You are already in this room.');
       if (!username) return ('Your name must be between 2 and 20 characters.');
       const suppliedVerifier = decodeBase64Exact(data.verifier, 32);
@@ -368,6 +369,14 @@ export class ChatEngine {
 
     if (event === 'list-rooms') {
       this.lobby(ws);
+      return;
+    }
+
+    if (event === 'room-access-info') {
+      if (!this.withinLimit(ws, 'requests', 15, 10000)) return fail('Too many requests. Try again shortly.');
+      const room = typeof data?.roomId === 'string' ? this.rooms.get(data.roomId) : null;
+      if (!room) return fail('This room has closed.');
+      ack({ ok: true, room: this.summary(room) });
       return;
     }
 

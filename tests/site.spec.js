@@ -40,6 +40,26 @@ test('public routes serve full pages without redirect loops and missing routes r
   }
 });
 
+test('lobby links stay visible at the right, with labels on desktop and icons on phones', async ({ page }) => {
+  await page.goto('/');
+  const links = page.getByRole('navigation', { name: 'Follow and support Open Chat' });
+  await expect(links.getByRole('link', { name: 'Follow @harshith_irl on X' })).toHaveAttribute('href', 'https://x.com/harshith_irl');
+  await expect(links.getByRole('link', { name: 'GitHub repository' })).toHaveAttribute('href', 'https://github.com/Harshith1702/anonymous-chat');
+  for (const width of [1440, 1024, 768, 601, 390, 320]) {
+    await page.setViewportSize({ width, height: 812 });
+    await expect(links.locator('svg:visible')).toHaveCount(3);
+    await expect(links.locator('span:visible')).toHaveCount(width >= 1024 ? 3 : 0);
+    const box = await links.boundingBox();
+    const bar = await page.locator('.topbar').boundingBox();
+    expect(Math.abs(box.x + box.width - bar.x - bar.width)).toBeLessThan(1);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  }
+  await links.getByRole('button', { name: 'Buy me a coffee' }).click();
+  await expect(page.getByRole('dialog', { name: 'Support Open Chat' })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(links.getByRole('button', { name: 'Buy me a coffee' })).toBeFocused();
+});
+
 test('mobile lobby hides topbar logo and extra row behind hamburger menu with logo inside', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto('/');

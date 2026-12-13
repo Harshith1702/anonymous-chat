@@ -48,6 +48,12 @@ test('lobby links stay visible at the right, with labels on desktop and icons on
   for (const width of [1440, 1024, 768, 601, 390, 320]) {
     await page.setViewportSize({ width, height: 812 });
     await expect(links.locator('svg:visible')).toHaveCount(3);
+    const style = el => {
+      const { backgroundColor, color, borderColor, borderRadius, height } = getComputedStyle(el);
+      return { backgroundColor, color, borderColor, borderRadius, height };
+    };
+    const reference = await page.locator(width <= 600 ? '#menuBtn' : '#topbarMenu .js-theme-toggle').evaluate(style);
+    for (const link of await links.locator('.project-link').all()) expect(await link.evaluate(style)).toEqual(reference);
     await expect(links.locator('span:visible')).toHaveCount(width >= 1024 ? 3 : 0);
     const box = await links.boundingBox();
     const bar = await page.locator('.topbar').boundingBox();

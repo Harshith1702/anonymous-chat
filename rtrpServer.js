@@ -138,7 +138,8 @@ function createChatServer({ externalUrl = process.env.RENDER_EXTERNAL_URL, onEve
 if (require.main === module) {
   const { server } = createChatServer();
   const port = process.env.PORT || 4000;
-  server.listen(port, '0.0.0.0', () => console.log('Open Chat listening on http://localhost:' + port));
+  const host = process.env.HOST || (process.env.RENDER ? '0.0.0.0' : '127.0.0.1'); // public bind only on a host platform or when asked
+  server.listen(port, host, () => console.log('Open Chat listening on http://' + (host === '0.0.0.0' ? 'localhost' : host) + ':' + port));
 }
 
 module.exports = { createChatServer };

@@ -1,4 +1,4 @@
-import { ChatEngine, validateCreateRoomFields } from './chat-engine.mjs';
+import { ChatEngine, validateCreateRoomFields, PASSWORD_ERROR } from './chat-engine.mjs';
 import { verifyTurnstile } from './turnstile.mjs';
 import { visitorCookie, visitorHash } from './site-metrics.mjs';
 export { SiteMetrics } from './site-metrics.mjs';
@@ -16,6 +16,10 @@ const DIRECTORY_LEASE_MS = 300000;
 const HEARTBEAT_MS = 60000;
 const LOBBY_QUERY_MAX = 30; // room names are at most 30 characters
 const MAX_QUERY_LOOKUPS = 20; // distinct non-default searches served per broadcast
+// Per-room cap on wrong-password attempts (all sockets combined), so guessing cannot be spread over many connections.
+const JOIN_FAILURE_LIMIT = 20;
+const JOIN_FAILURE_WINDOW_MS = 5 * 60 * 1000;
+const GUESS_LOCK_ERROR = 'Too many incorrect passwords for this room. Try again in a few minutes.';
 
 function normalizeQuery(value) {
   return typeof value === 'string' ? value.trim().toLowerCase().slice(0, LOBBY_QUERY_MAX) : '';
@@ -431,11 +435,18 @@ export class LobbyShard {
     if (event === 'check-join-room') {
       if (!this.withinLimit(ws, 'preflights', 5, 10000)) return fail('Too many requests. Try again shortly.');
       const roomId = typeof data?.roomId === 'string' ? data.roomId.trim().toLowerCase() : '';
-      if (!roomId) return fail('This room has closed.');
+      if (roomId.length < 2 || roomId.length > LOBBY_QUERY_MAX) return fail('This room has closed.');
+      // Only wake a room's Durable Object if the directory knows the room; otherwise random names would
+      // instantiate (and bill) a new object per request.
+      const known = await this.directoryStub().fetch(
+        new Request('https://dir.internal/room?id=' + encodeURIComponent(roomId))
+      );
+      if (!known.ok) return fail('This room has closed.');
       const roomStub = this.env.CHAT_COORDINATOR.get(this.env.CHAT_COORDINATOR.idFromName('room:' + roomId));
       const res = await roomStub.fetch(
         new Request('https://room.internal/check-join', { method: 'POST', body: JSON.stringify(data) })
       );
+      if (!res.ok) return fail('Could not check this room. Try again shortly.');
       ack(await res.json());
       return;
     }
@@ -466,6 +477,7 @@ export class ChatCoordinator {
     this.roomId = null;
     this.verifying = new WeakSet();
     this.syncQueue = Promise.resolve();
+    this.joinFailures = null; // timestamps of recent wrong passwords; loaded lazily and kept in storage across hibernation
     const sharded = Boolean(env?.ROOM_DIRECTORY);
     this.engine = new ChatEngine({
       maxRooms: sharded ? 1 : 10000,
@@ -499,12 +511,27 @@ export class ChatCoordinator {
     if (this.ctx?.waitUntil) this.ctx.waitUntil(next);
   }
 
+  async guessLocked() {
+    if (this.joinFailures === null) this.joinFailures = (await this.ctx.storage?.get('joinFailures')) || [];
+    const cutoff = Date.now() - JOIN_FAILURE_WINDOW_MS;
+    this.joinFailures = this.joinFailures.filter(time => time > cutoff);
+    return this.joinFailures.length >= JOIN_FAILURE_LIMIT;
+  }
+
+  async recordPasswordFailure() {
+    this.joinFailures = [...(this.joinFailures || []), Date.now()].slice(-JOIN_FAILURE_LIMIT);
+    await this.ctx.storage?.put('joinFailures', this.joinFailures);
+  }
+
   async fetch(request) {
     const url = new URL(request.url);
     if (request.method === 'POST' && url.pathname === '/check-join') {
-      const data = await request.json();
+      const data = await request.json().catch(() => ({}));
+      // While locked, correct and incorrect passwords get the same answer, so the lock is not an oracle.
+      if (await this.guessLocked()) return Response.json({ error: GUESS_LOCK_ERROR });
       this.engine.ensureHydrated();
       const error = this.engine.validateAccess(null, 'join-room', data);
+      if (error === PASSWORD_ERROR) await this.recordPasswordFailure();
       return Response.json(error ? { error } : { ok: true });
     }
     if (request.headers.get('upgrade')?.toLowerCase() !== 'websocket') {
@@ -528,7 +555,9 @@ export class ChatCoordinator {
       try { frame = JSON.parse(message); } catch { return; }
       if (frame && ['create-room', 'join-room'].includes(frame.type)) {
         const endpoint = ws.deserializeAttachment()?.endpointRoomId;
-        const target = frame.type === 'create-room' ? frame.data?.roomName?.trim().toLowerCase() : frame.data?.roomId;
+        const fields = frame.data && typeof frame.data === 'object' ? frame.data : {};
+        const named = frame.type === 'create-room' ? fields.roomName : fields.roomId;
+        const target = typeof named !== 'string' ? '' : frame.type === 'create-room' ? named.trim().toLowerCase() : named;
         if (this.env.ROOM_DIRECTORY && (!endpoint || target !== endpoint)) {
           return this.engine.sendFrame(ws, 'ack', { error: 'Connect to the requested room before joining.' }, frame.id);
         }
@@ -536,12 +565,23 @@ export class ChatCoordinator {
         if (this.verifying.has(ws) || !this.engine.withinLimit(ws, 'challenges', 5, 10000)) return deny();
         this.verifying.add(ws);
         try {
-          // Production fails closed if the secret is missing or Cloudflare is unavailable.
-          if (this.env.TURNSTILE_SITE_KEY && !await verifyTurnstile(
+          if (frame.type === 'join-room' && await this.guessLocked()) {
+            return this.engine.sendFrame(ws, 'ack', { error: GUESS_LOCK_ERROR }, frame.id);
+          }
+          // Fails closed: a missing/blank site key or secret rejects everything. Only the local test
+          // environment opts out, explicitly, with TURNSTILE_DISABLED=true.
+          if (this.env.TURNSTILE_DISABLED !== 'true' && !await verifyTurnstile(
             frame.data?.turnstileToken, this.env.TURNSTILE_SECRET_KEY,
             this.env.TURNSTILE_HOSTNAME, frame.type
           )) return deny();
           if (!this.ctx.getWebSockets().includes(ws)) return;
+          if (frame.type === 'join-room') {
+            this.engine.ensureHydrated();
+            if (this.engine.validateAccess(ws, 'join-room', frame.data) === PASSWORD_ERROR) {
+              await this.recordPasswordFailure();
+              return this.engine.sendFrame(ws, 'ack', { error: PASSWORD_ERROR }, frame.id);
+            }
+          }
           if (frame.data && typeof frame.data === 'object') delete frame.data.turnstileToken;
           message = JSON.stringify(frame);
         } finally { this.verifying.delete(ws); }
@@ -565,6 +605,22 @@ export class ChatCoordinator {
   }
 }
 
+// Best-effort per-address limiter. State is in this isolate's memory only (never stored or logged), so it
+// slows a single noisy client but is not a substitute for Cloudflare WAF rate limiting across isolates.
+const ipHits = new Map();
+function ipOverLimit(ip, scope, limit, windowMs = 60000) {
+  if (!ip) return false; // local dev has no CF-Connecting-IP
+  const now = Date.now();
+  if (ipHits.size > 5000) {
+    for (const [key, entry] of ipHits) if (now - entry.start >= windowMs) ipHits.delete(key);
+    if (ipHits.size > 5000) ipHits.clear();
+  }
+  const key = scope + '|' + ip;
+  let entry = ipHits.get(key);
+  if (!entry || now - entry.start >= windowMs) { entry = { start: now, count: 0 }; ipHits.set(key, entry); }
+  return ++entry.count > limit;
+}
+
 export default {
   async fetch(request, env) {
     const host = requestHost(request.headers.get('host'));
@@ -575,6 +631,13 @@ export default {
       env.RENDER_EXTERNAL_URL || env.PUBLIC_URL
     );
     const url = new URL(request.url);
+
+    if (url.pathname === '/ws' || url.pathname === '/api/visitors') {
+      const limit = url.pathname === '/ws' ? 60 : 30; // per address per minute, per Worker isolate
+      if (ipOverLimit(request.headers.get('CF-Connecting-IP'), url.pathname, limit)) {
+        return new Response('Too many requests', { status: 429, headers: { 'Retry-After': '60', 'Cache-Control': 'no-store' } });
+      }
+    }
 
     if (url.pathname === '/api/visitors') {
       if (!['GET', 'POST'].includes(request.method)) return new Response('Method Not Allowed', { status: 405 });

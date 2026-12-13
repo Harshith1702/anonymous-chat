@@ -56,3 +56,17 @@ Regression tests cover these boundaries, rejected malformed/oversized packets, c
 Password-derived credentials are checked by a rate-limited, read-only preflight before the browser renders Turnstile. Successful preflight grants no room membership or message access. The final create/join operation requires a server-verified Turnstile token with the expected hostname and action, and repeats the room validation. A missing production secret fails closed. The application allows 12 seconds for the final response, including an 8-second server verification deadline. Script loading and interactive challenges have bounded deadlines and retry/cancellation cleanup. No challenge is required for individual messages.
 
 Per-connection limits and Turnstile do not replace infrastructure-level connection, distributed guessing, or denial-of-service protections. This shared-password design is not a PAKE and has not received an independent cryptographic audit.
+
+## Security review follow-up
+
+- **Online password guessing.** Each room's Durable Object now counts wrong passwords across all connections (20 per 5 minutes, stored so it survives hibernation). While the limit is hit, every join attempt gets the same "too many incorrect passwords" answer, correct or not, so the lock is not a guessing oracle. Trade-off: someone who spams wrong passwords can temporarily stop new people joining that room; existing members are unaffected.
+- **Preflight cost amplification.** `check-join-room` now requires a 2–30 character room ID that the directory already lists, so random names cannot instantiate a Durable Object each.
+- **Turnstile fails closed.** Enforcement no longer depends on `TURNSTILE_SITE_KEY` being non-empty. Only an explicit `TURNSTILE_DISABLED=true` (set in the `test` environment of `wrangler.jsonc`) skips it.
+- **Identity spoofing.** Room names, host names and usernames reject control characters, bidi overrides, zero-width and filler characters. Name-uniqueness compares an NFKC, case-folded form with format characters and whitespace removed, so look-alike duplicates are refused. Names also cannot mix Latin letters with Cyrillic or Greek ones, and common lookalike Cyrillic/Greek letters are folded to Latin for the duplicate check, so "сор" (Cyrillic) cannot sit beside "cop". Lookalikes outside that small table are not detected.
+- **Visitor counter abuse.** New visitor records are capped at 300 per minute, bounding storage growth from scripted cookie-less requests while staying far above real traffic.
+- **Headers.** Added `Cross-Origin-Opener-Policy: same-origin` and a restrictive `Permissions-Policy`.
+- **Robustness.** Non-string room names or malformed preflight bodies no longer throw inside the Durable Objects.
+- **Edge rate limit.** The Worker limits each address to 60 WebSocket upgrades and 30 visitor calls per minute using in-memory counters (never stored or logged). This is per Worker isolate, so it slows one noisy client but does not replace Cloudflare WAF rules.
+- **Local server.** `rtrpServer.js` now binds `127.0.0.1` unless `HOST` is set or it runs on Render.
+
+Recommended at the Cloudflare level (not in this code): WAF rate-limiting rules on `/ws` and `/api/visitors`, which work across isolates.

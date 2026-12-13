@@ -500,3 +500,29 @@ test('Durable Object hibernation rehydrates active rooms and memberships without
   wokeInstance.onClose(hostWs);
   assert.ok(outbox.get(guestWs).some(frame => frame.type === 'room-deleted' && frame.data === 'hibernate room'));
 });
+
+test('names cannot hide behind invisible characters or duplicate an existing member', async t => {
+  const f = await fixture(t);
+  const host = await f.client();
+  const guest = await f.client();
+  assert.match((await f.create(host, 'Zero\u200Bwidth')).error, /invisible/);
+  assert.match((await f.create(host, 'Bidi room', { owner: 'Host\u202Eevil' })).error, /invisible/);
+  assert.match((await f.create(host, 'Blank owner', { owner: '\u3164\u3164' })).error, /invisible/);
+  assert.deepEqual(await f.create(host, 'Names room'), { ok: true });
+  assert.match((await f.join(guest, 'names room', 'Ho\u200Dst')).error, /already in this room/);
+  assert.match((await f.join(guest, 'names room', '\uFF28\uFF2F\uFF33\uFF34')).error, /already in this room/);
+  assert.match((await f.join(guest, 'names room', 'Gu\u200Best')).error, /invisible/);
+  assert.deepEqual(await f.join(guest, 'names room', 'Guest'), { ok: true });
+});
+
+test('lookalike Cyrillic and Greek letters cannot impersonate a Latin name', async t => {
+  const f = await fixture(t);
+  const host = await f.client();
+  const guest = await f.client();
+  assert.match((await f.create(host, 'Mixed room', { owner: 'H\u043Est' })).error, /mix Latin/);
+  assert.deepEqual(await f.create(host, 'Script room', { owner: '\u0441\u043E\u0440' }), { ok: true });
+  assert.match((await f.join(guest, 'script room', 'cop')).error, /already in this room/);
+  assert.match((await f.join(guest, 'script room', '\u0430dmin')).error, /mix Latin/);
+  assert.match((await f.join(guest, 'script room', '\u03B1dmin')).error, /mix Latin/);
+  assert.deepEqual(await f.join(guest, 'script room', '\u041F\u0440\u0438\u0432\u0435\u0442'), { ok: true });
+});

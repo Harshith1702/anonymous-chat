@@ -4,6 +4,28 @@ const DEFAULT_LOBBY_LIMIT = 50;
 const MAX_SENT_IDS = 300;
 const CLIENT_ID_RE = /^[a-zA-Z0-9_-]{1,80}$/;
 
+export const PASSWORD_ERROR = 'That password is incorrect.';
+const INVISIBLE_ERROR = 'Names cannot contain control, direction-override, or invisible characters.';
+const SCRIPT_ERROR = 'Names cannot mix Latin letters with Cyrillic or Greek ones.';
+// Lookalike Cyrillic/Greek letters folded to Latin so "аdmin" cannot duplicate "admin".
+const CONFUSABLES = new Map(Object.entries({
+  '\u0430': 'a', '\u0435': 'e', '\u043E': 'o', '\u0440': 'p', '\u0441': 'c', '\u0445': 'x', '\u0443': 'y',
+  '\u0456': 'i', '\u0458': 'j', '\u0455': 's', '\u0501': 'd', '\u04CF': 'l', '\u0261': 'g',
+  '\u03BF': 'o', '\u03B1': 'a', '\u03BD': 'v', '\u03C1': 'p', '\u03B9': 'i', '\u03BA': 'k', '\u03C5': 'u',
+}));
+function mixedScripts(text) {
+  return /\p{Script=Latin}/u.test(text) && /[\p{Script=Cyrillic}\p{Script=Greek}]/u.test(text);
+}
+// Control characters, bidi overrides/isolates, zero-width and filler characters let one person look like
+// another (or like a blank name). Joiners/non-joiners stay allowed for emoji and Persian/Indic text;
+// nameKey() below stops them from being used to duplicate an existing name.
+const INVISIBLE_RE = /[\p{Cc}\u00AD\u034F\u061C\u115F\u1160\u17B4\u17B5\u180E\u200B\u200E\u200F\u2028\u2029\u202A-\u202E\u2060-\u206F\u2800\u3164\uFEFF\uFFA0]/u;
+
+function nameKey(value) {
+  const folded = value.normalize('NFKC').replace(/[\p{Cf}\s]+/gu, '').toLowerCase();
+  return Array.from(folded, char => CONFUSABLES.get(char) ?? char).join('');
+}
+
 function clean(value, min, max) {
   return typeof value === 'string' && value.trim().length >= min && value.trim().length <= max
     ? value.trim()
@@ -45,6 +67,8 @@ export function validateCreateRoomFields(data) {
   const owner = clean(data?.owner, 2, 20);
   const maxUsers = data?.maxUsers;
   if (!name || !owner) return 'Use 2–20 characters for your name and 2–30 for the room.';
+  if (INVISIBLE_RE.test(name) || INVISIBLE_RE.test(owner)) return INVISIBLE_ERROR;
+  if (mixedScripts(name) || mixedScripts(owner)) return SCRIPT_ERROR;
   if (!Number.isInteger(maxUsers) || maxUsers < 2 || maxUsers > 100) {
     return 'Room capacity must be between 2 and 100.';
   }
@@ -369,12 +393,15 @@ export class ChatEngine {
       if (data.salt !== undefined && data.salt !== room.salt) return 'The room encryption settings changed. Close this dialog and join again.';
       if (att?.roomId === room.id) return ('You are already in this room.');
       if (!username) return ('Your name must be between 2 and 20 characters.');
+      if (INVISIBLE_RE.test(username)) return INVISIBLE_ERROR;
+      if (mixedScripts(username)) return SCRIPT_ERROR;
       const suppliedVerifier = decodeBase64Exact(data.verifier, 32);
       const expectedVerifier = decodeBase64Exact(room.verifier, 32);
       if (data.password !== undefined || !constantTimeEqual(expectedVerifier, suppliedVerifier)) {
-        return ('That password is incorrect.');
+        return PASSWORD_ERROR;
       }
-      if (room.users.some(user => user.username.toLowerCase() === username.toLowerCase())) {
+      const requested = nameKey(username);
+      if (room.users.some(user => nameKey(user.username) === requested)) {
         return ('That name is already in this room.');
       }
       if (room.users.length >= room.maxUsers) return ('This room is full.');

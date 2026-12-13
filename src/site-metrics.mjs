@@ -11,8 +11,17 @@ export async function visitorHash(id) {
 }
 
 // This separate object receives only random identifier hashes, never room or message data.
+// New-visitor writes are capped per minute so a script that sends cookie-less requests cannot grow
+// storage without bound or inflate the counter. 300/min (5 per second) is far above real traffic for this app.
+const NEW_VISITORS_PER_MINUTE = 300;
+
 export class SiteMetrics {
-  constructor(ctx) { this.storage = ctx.storage; }
+  constructor(ctx) { this.storage = ctx.storage; this.windowStart = 0; this.newInWindow = 0; }
+  allowNewVisitor() {
+    const now = Date.now();
+    if (now - this.windowStart >= 60000) { this.windowStart = now; this.newInWindow = 0; }
+    return ++this.newInWindow <= NEW_VISITORS_PER_MINUTE;
+  }
   async fetch(request) {
     if (request.method === 'GET') return Response.json({ uniqueVisitors: await this.storage.get('total') || 0 });
     if (request.method !== 'POST') return new Response('Method Not Allowed', { status: 405 });
@@ -21,6 +30,7 @@ export class SiteMetrics {
     const uniqueVisitors = await this.storage.transaction(async transaction => {
       const total = await transaction.get('total') || 0;
       if (await transaction.get('seen:' + hash)) return total;
+      if (!this.allowNewVisitor()) return total;
       await transaction.put({ ['seen:' + hash]: true, total: total + 1 });
       return total + 1;
     });

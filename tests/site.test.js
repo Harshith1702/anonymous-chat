@@ -116,6 +116,7 @@ test('sharded LobbyShard and ChatCoordinator sync room discovery, preflight, and
     },
   });
   const env = {
+    TURNSTILE_DISABLED: 'true',
     ROOM_DIRECTORY: { idFromName: name => name, get: name => makeStub(new Map([['global', directory]]), name, () => directory) },
     LOBBY_SHARD: { idFromName: name => name, get: name => makeStub(shards, name, () => null) },
     CHAT_COORDINATOR: { idFromName: name => name, get: name => makeStub(rooms, name, () => null) },
@@ -257,4 +258,89 @@ test('lobby search normalizes queries and bounds directory lookups per broadcast
   for (const ws of fooGroup) {
     assert.equal(ws.sent.filter(f => f.type === 'rooms-meta').at(-1).data.query, 'foo');
   }
+});
+
+const fakeSocket = () => ({ attachment: null, sent: [], serializeAttachment(x) { this.attachment = x; }, deserializeAttachment() { return this.attachment; }, send(x) { this.sent.push(JSON.parse(x)); }, close() {} });
+
+test('wrong-password guessing is capped per room across connections, and the lock hides correct passwords', async () => {
+  const stored = new Map();
+  const sockets = [];
+  const ctx = { getWebSockets: () => sockets, storage: { get: async k => stored.get(k), put: async (k, v) => stored.set(k, v) } };
+  const host = fakeSocket();
+  sockets.push(host);
+  const coordinator = new ChatCoordinator(ctx, { TURNSTILE_DISABLED: 'true' });
+  coordinator.engine.onOpen(host);
+  const salt = RoomCrypto.createSalt();
+  const creds = await RoomCrypto.derive('lockout test password', salt);
+  await coordinator.webSocketMessage(host, JSON.stringify({ type: 'create-room', id: 1, data: { roomName: 'Lock room', owner: 'Host', maxUsers: 5, version: 1, salt, verifier: creds.verifier } }));
+  assert.equal(host.sent.find(f => f.type === 'ack' && f.id === 1).data.ok, true);
+  const check = (target, verifier) => target.fetch(new Request('https://room.internal/check-join', {
+    method: 'POST', body: JSON.stringify({ roomId: 'lock room', username: 'Guest', verifier }),
+  })).then(r => r.json());
+  for (let i = 0; i < 20; i++) assert.match((await check(coordinator, RoomCrypto.createSalt())).error, /password is incorrect/);
+  assert.match((await check(coordinator, creds.verifier)).error, /Too many incorrect passwords/);
+  assert.match((await check(coordinator, RoomCrypto.createSalt())).error, /Too many incorrect passwords/);
+  // A cold start (hibernation) keeps the counter because it lives in storage.
+  const woke = new ChatCoordinator(ctx, { TURNSTILE_DISABLED: 'true' });
+  assert.match((await check(woke, creds.verifier)).error, /Too many incorrect passwords/);
+  // The final join path is locked as well.
+  const guest = fakeSocket();
+  sockets.push(guest);
+  coordinator.engine.onOpen(guest);
+  await coordinator.webSocketMessage(guest, JSON.stringify({ type: 'join-room', id: 2, data: { roomId: 'lock room', username: 'Guest', verifier: creds.verifier } }));
+  assert.match(guest.sent.find(f => f.type === 'ack' && f.id === 2).data.error, /Too many incorrect passwords/);
+  assert.equal(coordinator.engine.rooms.get('lock room').users.length, 1);
+});
+
+test('room access fails closed when the Turnstile site key is blank, unless explicitly disabled for tests', async () => {
+  const attempt = async env => {
+    const ws = fakeSocket();
+    const coordinator = new ChatCoordinator({ getWebSockets: () => [ws] }, env);
+    coordinator.engine.onOpen(ws);
+    const salt = RoomCrypto.createSalt();
+    const creds = await RoomCrypto.derive('blank key password', salt);
+    await coordinator.webSocketMessage(ws, JSON.stringify({ type: 'create-room', id: 1, data: { roomName: 'Blank key', owner: 'Host', maxUsers: 3, version: 1, salt, verifier: creds.verifier } }));
+    return ws.sent.find(f => f.type === 'ack' && f.id === 1).data;
+  };
+  assert.match((await attempt({ TURNSTILE_SITE_KEY: '', TURNSTILE_HOSTNAME: 'chat.harshithp.me' })).error, /verification failed/);
+  assert.match((await attempt({})).error, /verification failed/);
+  assert.equal((await attempt({ TURNSTILE_DISABLED: 'true' })).ok, true);
+});
+
+test('new-visitor writes are capped per minute so cookie-less floods cannot grow storage', async () => {
+  const stored = new Map();
+  const storage = { get: async key => stored.get(key), put: async entries => { for (const [key, value] of Object.entries(entries)) stored.set(key, value); }, transaction: async fn => fn(storage) };
+  const object = new SiteMetrics({ storage });
+  let total = 0;
+  for (let i = 0; i < 350; i++) {
+    const body = await visitorHash('flood-visitor-' + i);
+    total = (await object.fetch(new Request('https://internal/', { method: 'POST', body })).then(r => r.json())).uniqueVisitors;
+  }
+  assert.equal(total, 300);
+  assert.equal([...stored.keys()].filter(key => key.startsWith('seen:')).length, 300);
+});
+
+test('preflight for an unknown or malformed room never instantiates a room object', async () => {
+  const ws = fakeSocket();
+  let woken = 0;
+  const env = {
+    ROOM_DIRECTORY: { idFromName: name => name, get: () => ({ fetch: async () => new Response('{}', { status: 404 }) }) },
+    CHAT_COORDINATOR: { idFromName: name => name, get: () => { woken++; return { fetch: async () => Response.json({ ok: true }) }; } },
+  };
+  const shard = new LobbyShard({ getWebSockets: () => [ws], waitUntil() {}, storage: { get: async () => null, put: async () => {} } }, env);
+  for (const [id, roomId] of [[1, 'no-such-room'], [2, 'x'.repeat(5000)], [3, '']]) {
+    await shard.webSocketMessage(ws, JSON.stringify({ type: 'check-join-room', id, data: { roomId } }));
+    assert.match(ws.sent.find(f => f.type === 'ack' && f.id === id).data.error, /room has closed/);
+  }
+  assert.equal(woken, 0);
+});
+
+test('one address is rate limited on websocket upgrades and visitor calls at the edge', async () => {
+  const worker = (await import('../src/worker.mjs')).default;
+  const env = { ALLOWED_ORIGINS: 'https://chat.harshithp.me' };
+  const call = (path, ip) => worker.fetch(new Request('https://chat.harshithp.me' + path, { headers: { host: 'chat.harshithp.me', 'CF-Connecting-IP': ip } }), env);
+  let last;
+  for (let i = 0; i < 61; i++) last = await call('/ws', '203.0.113.9');
+  assert.equal(last.status, 429);
+  assert.notEqual((await call('/ws', '203.0.113.10')).status, 429);
 });

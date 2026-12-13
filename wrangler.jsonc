@@ -69,6 +69,7 @@
       "vars": {
         "ALLOWED_ORIGINS": "http://127.0.0.1:4175",
         "TURNSTILE_SITE_KEY": "",
+        "TURNSTILE_DISABLED": "true",
         "TURNSTILE_HOSTNAME": "localhost"
       },
       "durable_objects": {

@@ -28,7 +28,7 @@
   <script src="/access-check.js?v=4" defer></script>
   <script src="/ws-client.js?v=2" defer></script>
   <script src="/room-crypto.js?v=2" defer></script>
-  <script src="/realtime.js?v=15" defer></script>
+  <script src="/realtime.js?v=16" defer></script>
 </head>
 <body>
   <svg class="svg-defs" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><defs>
@@ -76,7 +76,7 @@
         <nav class="project-links" aria-label="Follow and support Open Chat">
           <a class="btn-secondary project-link follow-link" href="https://x.com/harshith_irl" target="_blank" rel="noopener noreferrer" aria-label="Follow @harshith_irl on X" title="Follow @harshith_irl on X"><svg aria-hidden="true"><use href="#i-x"/></svg><span>Follow @harshith_irl</span></a>
           <a class="btn-secondary project-link github-link" href="https://github.com/Harshith1702/anonymous-chat" target="_blank" rel="noopener noreferrer" aria-label="GitHub repository" title="GitHub repository"><svg aria-hidden="true"><use href="#i-github"/></svg><span>GitHub</span></a>
-          <button class="btn-secondary project-link coffee-link" type="button" aria-label="Buy me a coffee" title="Buy me a coffee" aria-haspopup="dialog" aria-controls="supportDialog"><svg aria-hidden="true"><use href="#i-coffee"/></svg><span>Buy me a coffee</span></button>
+          <a class="btn-secondary project-link coffee-link" href="https://buymeacoffee.com/harshith_irl" target="_blank" rel="noopener noreferrer" aria-label="Buy me a coffee" title="Buy me a coffee"><svg aria-hidden="true"><use href="#i-coffee"/></svg><span>Buy me a coffee</span></a>
         </nav>
       </header>
       <section class="lobby-heading" aria-labelledby="lobbyTitle">
@@ -121,11 +121,6 @@
     <dialog id="infoPanel" aria-labelledby="infoTitle"><div class="dialog-heading"><h2 id="infoTitle">Room info</h2><button class="icon-btn" data-close aria-label="Close"><svg><use href="#i-close"/></svg></button></div><div id="roomInfo"></div><p class="form-note">No saved history. People in the room can still copy or capture messages.</p></dialog>
   </section>
 
-  <dialog id="supportDialog" aria-labelledby="supportTitle">
-    <div class="dialog-heading"><h2 id="supportTitle">Support Open Chat</h2><button type="button" class="icon-btn" data-close aria-label="Close"><svg><use href="#i-close"/></svg></button></div>
-    <p class="dialog-description">Thanks for offering to buy me a coffee! Tips aren’t available yet. You can help others find Open Chat by starring the project on GitHub.</p>
-    <a class="btn-primary" href="https://github.com/Harshith1702/anonymous-chat" target="_blank" rel="noopener noreferrer">View on GitHub</a>
-  </dialog>
   <dialog id="createRoomModal" aria-labelledby="createTitle">
     <form id="createForm">
       <div class="dialog-heading"><h2 id="createTitle">Create a room</h2><button type="button" class="icon-btn" data-close aria-label="Close"><svg><use href="#i-close"/></svg></button></div>

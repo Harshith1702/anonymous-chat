@@ -60,10 +60,20 @@ test('lobby links stay visible at the right, with labels on desktop and icons on
     expect(Math.abs(box.x + box.width - bar.x - bar.width)).toBeLessThan(1);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   }
-  await links.getByRole('button', { name: 'Buy me a coffee' }).click();
-  await expect(page.getByRole('dialog', { name: 'Support Open Chat' })).toBeVisible();
-  await page.keyboard.press('Escape');
-  await expect(links.getByRole('button', { name: 'Buy me a coffee' })).toBeFocused();
+  const coffee = links.getByRole('link', { name: 'Buy me a coffee' });
+  const url = 'https://buymeacoffee.com/harshith_irl';
+  await expect(coffee).toHaveAttribute('href', url);
+  await expect(coffee).toHaveAttribute('rel', 'noopener noreferrer');
+  await page.context().route(url, route => route.fulfill({ body: 'Support page' }));
+  for (const width of [320, 1440]) {
+    await page.setViewportSize({ width, height: 812 });
+    const opened = page.waitForEvent('popup');
+    await coffee.click();
+    const tab = await opened;
+    await expect(tab).toHaveURL(url);
+    await tab.close();
+    await expect(page.locator('#lobby-view')).toBeVisible();
+  }
 });
 
 test('mobile lobby hides topbar logo and extra row behind hamburger menu with logo inside', async ({ page }) => {

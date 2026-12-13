@@ -75,7 +75,6 @@
     }
   }
   menuBtn.addEventListener('click', () => setMenuOpen(true));
-  document.querySelector('.coffee-link').addEventListener('click', () => $('supportDialog').showModal());
   closeMenuBtn.addEventListener('click', () => setMenuOpen(false, true));
   menuBackdrop.addEventListener('click', () => setMenuOpen(false, true));
   matchMedia('(max-width: 600px)').addEventListener('change', event => { if (!event.matches && topbarMenu.classList.contains('open')) setMenuOpen(false); });

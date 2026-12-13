@@ -1,6 +1,6 @@
 # Open Chat - Real-Time Room-Based Chat Application
 
-A temporary group chat built with **Cloudflare Workers**, **Durable Objects**, and **native WebSockets** (with a local **Node.js** server). Find a room by name and enter its shared password to join. Messages are encrypted in members' browsers, with consistent light and dark themes on mobile, tablet, and desktop.
+A temporary group chat built with **Cloudflare Workers**, **Durable Objects**, and **native WebSockets** (with a local **Node.js** server). Find a room by name. Public rooms are open to everyone. Private rooms require a shared password. Messages are encrypted in members' browsers, with consistent light and dark themes on mobile, tablet, and desktop.
 
 ---
 
@@ -29,11 +29,11 @@ A temporary group chat built with **Cloudflare Workers**, **Durable Objects**, a
 - Rooms are temporary and exist only while users are active (no database required)
 - Rooms are automatically deleted when the last user leaves or when the room creator exits
 
-### Searchable, Password-Protected Rooms
-- Every room requires a shared password of 12–128 characters
+### Public and private rooms
+- Private rooms (the default) require a shared password of 12–128 characters
 - Room names and hosts are discoverable; message content is encrypted
-- Passwords and message-encryption keys stay in members' browsers
-- The server validates a separate join verifier and relays ciphertext only
+- Private room passwords and message keys stay in members' browsers
+- Public rooms need no password. The server issues their key to each admitted member and can read public messages.
 - No database, saved chat history, or history replay to new members
 
 ### Room Management
@@ -47,7 +47,7 @@ A temporary group chat built with **Cloudflare Workers**, **Durable Objects**, a
 - Unique usernames required within each room
 - Real-time typing indicators ("User is typing...")
 - Live user count updates
-- Password-required room indicators
+- Public and private room indicators
 - Available slots visualization
 - Instant join/leave notifications
 
@@ -173,9 +173,9 @@ The UI and `/ws` endpoint are served from the same origin. For a UI hosted on an
 
 Production room creation and joining require Cloudflare Turnstile tokens validated by the Worker against the configured hostname and action. Set `TURNSTILE_SITE_KEY` and `TURNSTILE_HOSTNAME` in `wrangler.jsonc`; keep the secret in Cloudflare Worker secrets. A missing secret fails closed. Tokens are never required for individual messages. Local Node development and the isolated `test` Worker environment intentionally omit Turnstile; never deploy the test environment as production.
 
-On submit, the browser derives credentials locally and performs a rate-limited, read-only room preflight. Invalid room details, wrong passwords, duplicate usernames, and full rooms are reported before Turnstile appears. A successful preflight grants no membership or message access. After the challenge, the final create/join request validates the details again against the current room state before granting access. Plaintext passwords never leave the browser.
+On submit, the browser derives private room credentials locally and performs a rate-limited, read-only room preflight. Invalid room details, wrong passwords, duplicate usernames, and full rooms are reported before Turnstile appears. A successful preflight grants no membership or message access. After the challenge, the final create/join request validates the details again against the current room state before granting access. Plaintext passwords never leave the browser.
 
-Room creation requires a password of at least 12 characters. Passwords can be revealed locally and are hidden and cleared when the dialog closes. Joining snapshots the entered text before locking the form, fetches the room's current public encryption settings, and binds validation to that salt. A changed room instance reports changed encryption settings instead of a misleading password error. Case and spaces remain significant; no password is trimmed or silently changed.
+Private room creation requires a password of at least 12 characters. Passwords can be revealed locally and are hidden and cleared when the dialog closes. Joining snapshots the entered text before locking the form, fetches the room's current public encryption settings, and binds validation to that salt. A changed room instance reports changed encryption settings instead of a misleading password error. Case and spaces remain significant; no password is trimmed or silently changed.
 
 The public site includes `/privacy`, a real HTTP 404 page, canonical and Open Graph metadata, a 1200×630 social image, favicon assets, `robots.txt`, and `sitemap.xml`. Room names, users, and conversations are never inserted into page metadata or the sitemap. The privacy page describes infrastructure processing separately from encrypted message content. Web Analytics configuration is documented there when enabled.
 
@@ -183,11 +183,11 @@ The header shows live connected chat tabs and an approximate all-time browser co
 
 ### Validation and performance
 
-Run `npm test` for server integration checks, `npm run test:ui` for the Playwright browser suite on Node, and `TEST_WORKER=1 npm run test:ui` to run the Playwright suite against `wrangler dev` (Microsoft Edge must be installed, or change the browser channel in `playwright.config.js`). The browser suite covers both themes at 320, 390, and 1440 pixels, private rooms, messages, reconnecting, and bounded message rendering.
+Run `npm test` for server integration checks, `npm run test:ui` for the Playwright browser suite on Node, and `TEST_WORKER=1 npm run test:ui` to run the Playwright suite against `wrangler dev` (Microsoft Edge must be installed, or change the browser channel in `playwright.config.js`). The browser suite covers both themes at 320, 390, and 1440 pixels, public and private rooms, messages, reconnecting, and bounded message rendering.
 
-Room membership changes send one room summary to lobby subscribers instead of broadcasting all rooms and user lists to every connection. Passwords and encryption keys stay in browsers; the server keeps only temporary room metadata and a join verifier. Typing events are sent only when typing state changes. Room cards are reused. Your messages render immediately and clear the composer without waiting for a network round trip; encryption and delivery confirmation happen in the background. Failed messages retain a retry action, and message IDs prevent duplicate delivery on retries. Incoming messages are decrypted in order and batched per animation frame; the screen retains at most 300 messages. Static CSS and JavaScript support conditional caching for an hour; HTML uses no-store.
+Room membership changes send one room summary to lobby subscribers instead of broadcasting all rooms and user lists to every connection. Private passwords and keys stay in browsers. The server keeps temporary room metadata and either a private join verifier or a public room key. Typing events are sent only when typing state changes. Room cards are reused. Your messages render immediately and clear the composer without waiting for a network round trip; encryption and delivery confirmation happen in the background. Failed messages retain a retry action, and message IDs prevent duplicate delivery on retries. Incoming messages are decrypted in order and batched per animation frame; the screen retains at most 300 messages. Static CSS and JavaScript support conditional caching for an hour; HTML uses no-store.
 
-Password derivation uses PBKDF2-SHA256 with 600,000 iterations once when creating/joining a room; HKDF separates the message key from the join verifier. Messages use AES-256-GCM through Web Crypto. Join time includes this intentional password-guessing cost; sending remains responsive. HTTPS or localhost and a current browser are required. Hosting cold starts, network latency, and deployment capacity require separate measurement.
+Private room password derivation uses PBKDF2-SHA256 with 600,000 iterations once when creating/joining a room; HKDF separates the message key from the join verifier. Messages use AES-256-GCM through Web Crypto. Join time includes this intentional password-guessing cost; sending remains responsive. HTTPS or localhost and a current browser are required. Hosting cold starts, network latency, and deployment capacity require separate measurement.
 
 ---
 

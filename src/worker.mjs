@@ -27,7 +27,7 @@ function normalizeQuery(value) {
 
 function publicRoom(room) {
   return {
-    id: room.id, name: room.name, owner: room.owner, isPrivate: true,
+    id: room.id, name: room.name, owner: room.owner, isPrivate: room.isPrivate !== false,
     maxUsers: room.maxUsers, userCount: room.userCount,
     encryption: { version: room.encryption?.version, salt: room.encryption?.salt },
   };
@@ -511,7 +511,9 @@ export class ChatCoordinator {
     if (this.ctx?.waitUntil) this.ctx.waitUntil(next);
   }
 
-  async guessLocked() {
+  async guessLocked(roomId) {
+    this.engine.ensureHydrated();
+    if (this.engine.rooms.get(roomId)?.isPrivate === false) return false;
     if (this.joinFailures === null) this.joinFailures = (await this.ctx.storage?.get('joinFailures')) || [];
     const cutoff = Date.now() - JOIN_FAILURE_WINDOW_MS;
     this.joinFailures = this.joinFailures.filter(time => time > cutoff);
@@ -528,7 +530,7 @@ export class ChatCoordinator {
     if (request.method === 'POST' && url.pathname === '/check-join') {
       const data = await request.json().catch(() => ({}));
       // While locked, correct and incorrect passwords get the same answer, so the lock is not an oracle.
-      if (await this.guessLocked()) return Response.json({ error: GUESS_LOCK_ERROR });
+      if (await this.guessLocked(data?.roomId)) return Response.json({ error: GUESS_LOCK_ERROR });
       this.engine.ensureHydrated();
       const error = this.engine.validateAccess(null, 'join-room', data);
       if (error === PASSWORD_ERROR) await this.recordPasswordFailure();
@@ -565,7 +567,7 @@ export class ChatCoordinator {
         if (this.verifying.has(ws) || !this.engine.withinLimit(ws, 'challenges', 5, 10000)) return deny();
         this.verifying.add(ws);
         try {
-          if (frame.type === 'join-room' && await this.guessLocked()) {
+          if (frame.type === 'join-room' && await this.guessLocked(target)) {
             return this.engine.sendFrame(ws, 'ack', { error: GUESS_LOCK_ERROR }, frame.id);
           }
           // Fails closed: a missing/blank site key or secret rejects everything. Only the local test

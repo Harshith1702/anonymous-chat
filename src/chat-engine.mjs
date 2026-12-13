@@ -74,12 +74,12 @@ export function validateCreateRoomFields(data) {
   }
   if (
     data.password !== undefined ||
-    data.isPrivate === false ||
+    (data.isPrivate !== undefined && typeof data.isPrivate !== 'boolean') ||
     data.version !== 1 ||
     !decodeBase64Exact(data.salt, 32) ||
-    !decodeBase64Exact(data.verifier, 32)
+    (data.isPrivate === false ? data.verifier !== undefined : !decodeBase64Exact(data.verifier, 32))
   ) {
-    return 'Refresh Open Chat to create a password-protected encrypted room.';
+    return 'Refresh Open Chat to create an encrypted room.';
   }
   return null;
 }
@@ -177,7 +177,7 @@ export class ChatEngine {
       id: room.id,
       name: room.name,
       owner: room.owner,
-      isPrivate: true,
+      isPrivate: room.isPrivate !== false,
       maxUsers: room.maxUsers,
       userCount: room.users.length,
       encryption: { version: 1, salt: room.salt },
@@ -307,7 +307,10 @@ export class ChatEngine {
       ownerRoom: ownerRoom ?? att.ownerRoom,
     });
     room.users.push({ id: att.id, username });
-    this.sendFrame(ws, 'joined-room', this.details(room));
+    // Only the newly admitted member gets the public room key. Keep it out of lobby and update frames.
+    const joined = this.details(room);
+    if (room.isPrivate === false) joined.publicRoomKey = room.publicRoomKey;
+    this.sendFrame(ws, 'joined-room', joined);
     this.broadcastRoom(room, 'room-updated', this.details(room), att.id);
     this.broadcastRoom(room, 'room-message', {
       type: 'system',
@@ -395,9 +398,12 @@ export class ChatEngine {
       if (!username) return ('Your name must be between 2 and 20 characters.');
       if (INVISIBLE_RE.test(username)) return INVISIBLE_ERROR;
       if (mixedScripts(username)) return SCRIPT_ERROR;
-      const suppliedVerifier = decodeBase64Exact(data.verifier, 32);
-      const expectedVerifier = decodeBase64Exact(room.verifier, 32);
-      if (data.password !== undefined || !constantTimeEqual(expectedVerifier, suppliedVerifier)) {
+      if (room.isPrivate === false) {
+        if (data.isPrivate !== false || data.salt !== room.salt || data.verifier !== undefined || data.password !== undefined) {
+          return 'This is a public room. Close this dialog and join again.';
+        }
+      } else if (data.password !== undefined || data.isPrivate === false ||
+        !constantTimeEqual(decodeBase64Exact(room.verifier, 32), decodeBase64Exact(data.verifier, 32))) {
         return PASSWORD_ERROR;
       }
       const requested = nameKey(username);
@@ -464,7 +470,9 @@ export class ChatEngine {
         const owner = data.owner.trim();
         const id = name.toLowerCase();
         const att = this.getAttachment(ws);
-        const ownerRoom = { id, name, owner, maxUsers: data.maxUsers, salt: data.salt, verifier: data.verifier };
+        const ownerRoom = { id, name, owner, maxUsers: data.maxUsers, salt: data.salt, isPrivate: data.isPrivate !== false };
+        if (ownerRoom.isPrivate) ownerRoom.verifier = data.verifier;
+        else ownerRoom.publicRoomKey = btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(32))));
         const room = { ...ownerRoom, ownerId: att.id, users: [], typing: new Map() };
         this.rooms.set(id, room);
         this.join(ws, room, owner, ownerRoom);

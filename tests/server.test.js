@@ -195,7 +195,40 @@ test('creation joins atomically; discovery exposes salt but no password, key, or
   }
 });
 
-test('malformed, public, and legacy plaintext requests fail closed', async t => {
+test('public rooms disclose keys only on admission and enforce capacity, name and instance checks', async t => {
+  const f = await fixture(t);
+  const host = await f.client(), guest = await f.client(), lobby = await f.client();
+  const salt = RoomCrypto.createSalt();
+  const create = { roomName: 'Cafe', owner: 'Host', maxUsers: 2, version: 1, salt, isPrivate: false };
+  const join = { roomId: 'cafe', username: 'Guest', isPrivate: false, salt };
+  assert.ok((await host.request('create-room', { ...create, isPrivate: 'false' })).error);
+  assert.ok((await host.request('create-room', { ...create, isPrivate: undefined })).error);
+  assert.deepEqual(await host.request('check-create-room', create), { ok: true });
+  const joined = once(host, 'joined-room'), changed = once(lobby, 'room-changed');
+  assert.deepEqual(await host.request('create-room', create), { ok: true });
+  const [{ publicRoomKey }] = await joined;
+  assert.equal(Buffer.from(publicRoomKey, 'base64').length, 32);
+  const [summary] = await changed;
+  assert.equal(summary.isPrivate, false);
+  assert.equal(summary.publicRoomKey, undefined);
+  assert.deepEqual((await guest.request('room-access-info', { roomId: 'cafe' })).room, summary);
+  assert.ok((await guest.request('join-room', { ...join, salt: 'stale' })).error);
+  assert.ok((await guest.request('join-room', { ...join, verifier: RoomCrypto.createSalt() })).error);
+  assert.match((await guest.request('join-room', { ...join, username: 'host' })).error, /already/);
+  assert.deepEqual(await guest.request('check-join-room', join), { ok: true });
+  const admitted = once(guest, 'joined-room'), updated = once(host, 'room-updated');
+  assert.deepEqual(await guest.request('join-room', join), { ok: true });
+  assert.equal((await admitted)[0].publicRoomKey, publicRoomKey);
+  assert.equal((await updated)[0].publicRoomKey, undefined);
+  assert.match((await lobby.request('join-room', { ...join, username: 'Third' })).error, /full/);
+  assert.ok((await guest.request('chat-message', { text: 'plain' })).error);
+  await host.request('leave-room');
+  await f.create(host, 'Cafe');
+  const privateSalt = f.engine.rooms.get('cafe').salt;
+  assert.match((await lobby.request('join-room', { ...join, salt: privateSalt })).error, /password is incorrect/);
+});
+
+test('malformed, mixed-mode, and legacy plaintext requests fail closed', async t => {
   const f = await fixture(t);
   const host = await f.client();
   assert.ok((await request(host, 'create-room', null)).error);

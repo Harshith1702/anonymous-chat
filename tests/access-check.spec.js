@@ -40,10 +40,32 @@ test('stalled Turnstile loading shows a spinner, times out, and successfully ret
   await page.clock.fastForward(16000);
   await expect(page.locator('#createForm .form-error')).toHaveText(/could not load/);
   await expect(page.locator('#confirmCreateRoom')).toBeEnabled();
-  await page.locator('#confirmCreateRoom').click();
+  await page.getByRole('button', { name: 'Try again' }).click();
   await page.getByRole('button', { name: 'Complete test security check' }).click();
   await expect(page.locator('#chat-view')).toBeVisible({ timeout: 15000 });
   expect(scripts).toBe(2);
+});
+
+test('stalled public room verification retries without a password and clears on close', async ({ page }) => {
+  await page.clock.install();
+  await config(page);
+  await page.route('https://challenges.cloudflare.com/turnstile/v0/api.js**', route => route.fulfill({ contentType: 'application/javascript', body: mockApi }));
+  await page.goto('/');
+  await openCreate(page);
+  await page.locator('#publicRoom').check();
+  await page.locator('#confirmCreateRoom').click();
+  const complete = page.getByRole('button', { name: 'Complete test security check' });
+  await expect(complete).toBeVisible();
+  await page.clock.fastForward(31000);
+  await expect(page.locator('#createForm .form-error')).toContainText('timed out');
+  await expect(page.locator('#roomPassword')).toBeDisabled();
+  await page.getByRole('button', { name: 'Try again' }).click();
+  await expect(complete).toBeVisible();
+  await page.evaluate(() => window.__challengeOptions['error-callback']('110200'));
+  await page.keyboard.press('Escape');
+  await page.locator('#createRoomBtn').click();
+  await expect(page.getByRole('button', { name: 'Try again' })).toHaveCount(0);
+  await expect(page.locator('#roomPassword')).toBeEnabled();
 });
 
 test('challenge failure and cancellation restore the form and ignore late success callbacks', async ({ page }) => {

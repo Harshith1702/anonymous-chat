@@ -3,12 +3,12 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="description" content="Create a password-protected chat room or find your group. Browser-encrypted messages, temporary rooms, and no saved chat history.">
+  <meta name="description" content="Join a public chat or create a password-protected room for your group. Temporary rooms with no saved chat history.">
   <link rel="canonical" href="https://chat.harshithp.me/">
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="Open Chat">
-  <meta property="og:title" content="Open Chat | Private, temporary chat rooms">
-  <meta property="og:description" content="Find your group. Share a password. Chat with browser-encrypted messages and no saved history.">
+  <meta property="og:title" content="Open Chat | Private and public chat rooms">
+  <meta property="og:description" content="Join a public conversation or share a private room password with your group. No saved chat history.">
   <meta property="og:url" content="https://chat.harshithp.me/">
   <meta property="og:image" content="https://chat.harshithp.me/og-image.png">
   <meta property="og:image:width" content="1200">
@@ -21,14 +21,14 @@
   <link rel="apple-touch-icon" href="/apple-touch-icon.png">
   <link rel="manifest" href="/site.webmanifest">
   <meta name="color-scheme" content="light dark">
-  <title>Open Chat | Private, temporary chat rooms</title>
+  <title>Open Chat | Private and public chat rooms</title>
   <script src="/theme.js?v=1"></script>
-  <link rel="stylesheet" href="/design.css?v=10">
+  <link rel="stylesheet" href="/design.css?v=11">
   <script src="/visitor-stats.js?v=1" defer></script>
-  <script src="/access-check.js?v=3" defer></script>
+  <script src="/access-check.js?v=4" defer></script>
   <script src="/ws-client.js?v=2" defer></script>
-  <script src="/room-crypto.js?v=1" defer></script>
-  <script src="/realtime.js?v=13" defer></script>
+  <script src="/room-crypto.js?v=2" defer></script>
+  <script src="/realtime.js?v=14" defer></script>
 </head>
 <body>
   <svg class="svg-defs" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><defs>
@@ -82,7 +82,7 @@
       <div class="section-heading"><h2>Available rooms</h2><span id="roomCount" class="muted" aria-live="polite">Connecting…</span></div>
       <div class="rooms-grid" id="roomsList"></div>
       <div id="roomsEmpty" class="empty-state"><svg aria-hidden="true"><use href="#i-chat"/></svg><h3 id="emptyTitle">Connecting to Open Chat</h3><p id="emptyText">Your rooms will appear here in a moment.</p><button id="emptyCreateBtn" class="btn-secondary" hidden>Create the first room</button></div>
-      <p class="lobby-note">Find a room, enter its password, and chat. Every room is encrypted and temporary.</p>
+      <p class="lobby-note">Anyone can join a public room. Private rooms require a password.</p>
       <footer class="site-footer"><a href="/privacy">Privacy policy</a><span>No saved chat history.</span></footer>
       <noscript><p class="form-error">JavaScript is required to encrypt messages and connect to chat rooms.</p></noscript>
     </div>
@@ -110,16 +110,22 @@
       <button id="send-btn" class="btn-primary icon-btn" aria-label="Send message" title="Send message" disabled><svg><use href="#i-send"/></svg></button>
     </form>
     </div>
-    <dialog id="infoPanel" aria-labelledby="infoTitle"><div class="dialog-heading"><h2 id="infoTitle">Room info</h2><button class="icon-btn" data-close aria-label="Close"><svg><use href="#i-close"/></svg></button></div><div id="roomInfo"></div><p class="form-note">No saved history. Messages and keys are cleared when your session ends. People in the room can still copy or capture messages. Keep the room password secret.</p></dialog>
+    <dialog id="infoPanel" aria-labelledby="infoTitle"><div class="dialog-heading"><h2 id="infoTitle">Room info</h2><button class="icon-btn" data-close aria-label="Close"><svg><use href="#i-close"/></svg></button></div><div id="roomInfo"></div><p class="form-note">No saved history. People in the room can still copy or capture messages.</p></dialog>
   </section>
 
   <dialog id="createRoomModal" aria-labelledby="createTitle">
     <form id="createForm">
       <div class="dialog-heading"><h2 id="createTitle">Create a room</h2><button type="button" class="icon-btn" data-close aria-label="Close"><svg><use href="#i-close"/></svg></button></div>
-      <p class="dialog-description">People can find your room by name. They need its password to join and read messages.</p>
+      <p class="dialog-description">Your room name and host name appear in the lobby.</p>
       <label for="createUsername">Your name</label><input id="createUsername" name="username" placeholder="Enter your name" minlength="2" maxlength="20" autocomplete="nickname" required>
       <label for="newRoomName">Room name</label><input id="newRoomName" name="room" placeholder="Give your room a name" minlength="2" maxlength="30" required>
       <label for="maxUsers">Room capacity <span class="muted">(2–100 people)</span></label><input type="number" id="maxUsers" value="10" min="2" max="100" required>
+      <fieldset class="room-access">
+        <legend>Room access</legend>
+        <label><input type="radio" name="access" value="private" checked>Private</label>
+        <label><input type="radio" name="access" value="public" id="publicRoom" aria-describedby="publicHelp">Public</label>
+      </fieldset>
+      <p id="publicHelp" class="form-note" hidden>Anyone can join without a password. The server can read public messages.</p>
       <div id="passwordGroup"><label for="roomPassword">Room password</label><div class="password-field"><input type="password" id="roomPassword" minlength="12" maxlength="128" autocomplete="off" autocapitalize="off" spellcheck="false" required aria-describedby="passwordHelp"><button type="button" class="btn-secondary password-toggle" data-password-toggle="roomPassword" aria-controls="roomPassword" aria-label="Show room password" aria-pressed="false">Show</button></div><p id="passwordHelp" class="form-note">Use a unique passphrase of at least 12 characters. Passwords are case-sensitive; spaces count.</p></div>
       <div class="security-check" hidden aria-label="Cloudflare security verification"></div>
       <p class="form-error" role="alert"></p>
@@ -131,6 +137,7 @@
     <form id="joinForm">
       <div class="dialog-heading"><h2 id="joinTitle">Join room</h2><button type="button" class="icon-btn" data-close aria-label="Close"><svg><use href="#i-close"/></svg></button></div>
       <p id="joinDescription" class="dialog-description"></p>
+      <p id="publicJoinHelp" class="form-note" hidden>Anyone can join this public room. The server can read public messages.</p>
       <label for="joinUsername">Your name</label><input id="joinUsername" minlength="2" maxlength="20" autocomplete="nickname" required>
       <div id="joinPasswordGroup"><label for="joinPassword">Room password</label><div class="password-field"><input type="password" id="joinPassword" minlength="12" maxlength="128" autocomplete="off" autocapitalize="off" spellcheck="false" required aria-describedby="joinPasswordHelp"><button type="button" class="btn-secondary password-toggle" data-password-toggle="joinPassword" aria-controls="joinPassword" aria-label="Show room password" aria-pressed="false">Show</button></div><p id="joinPasswordHelp" class="form-note">Use the exact password set by the host. Passwords are case-sensitive; spaces count.</p></div>
       <div class="security-check" hidden aria-label="Cloudflare security verification"></div>

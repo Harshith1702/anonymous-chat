@@ -151,6 +151,55 @@ for (const theme of ['light', 'dark']) {
   }
 }
 
+test('public rooms appear live, join by name, exchange messages and close with the host', async ({ page: host, browser }) => {
+  const guest = await browser.newPage();
+  const name = 'Public ' + Date.now().toString(36);
+  try {
+    await host.setViewportSize({ width: 320, height: 720 });
+    await probeSocket(host);
+    await probeSocket(guest);
+    await ready(host);
+    await ready(guest);
+    await host.locator('#createRoomBtn').click();
+    await host.locator('#createUsername').fill('Host');
+    await host.locator('#newRoomName').fill(name);
+    await expect(host.getByRole('radio', { name: 'Private' })).toBeChecked();
+    await host.locator('#roomPassword').fill('discard this password');
+    await host.getByRole('radio', { name: 'Public' }).check();
+    await expect(host.locator('#roomPassword')).toBeHidden();
+    await expect(host.locator('#roomPassword')).toHaveValue('');
+    expect(await host.locator('#createRoomModal').evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+    await host.locator('#confirmCreateRoom').click();
+    await expect(host.locator('#roomSubtitle')).toContainText('Public');
+    const card = guest.getByRole('button', { name: 'Join room: ' + name, exact: true });
+    await expect(card).toContainText('Public');
+    await card.click();
+    await expect(guest.locator('#joinPassword')).toBeHidden();
+    await guest.locator('#joinUsername').fill('Guest');
+    await guest.locator('#confirmJoinRoom').click();
+    await expect(guest.locator('#roomSubtitle')).toContainText('Public');
+    for (const [sender, recipient, message] of [[host, guest, 'Hello everyone'], [guest, host, 'Good morning']]) {
+      await sender.locator('#message-input').fill(message);
+      await sender.locator('#send-btn').click();
+      await expect(recipient.locator('.message').last()).toContainText(message);
+      const wire = await sender.evaluate(() => JSON.stringify(window.__wirePackets));
+      expect(wire).not.toMatch(/"verifier"|"password"|discard this password/);
+      expect(wire).not.toContain(message);
+      expect(wire).toContain('ciphertext');
+    }
+    await guest.locator('#infoBtn').click();
+    await expect(guest.locator('#roomInfo')).toContainText('Anyone can join');
+    await guest.keyboard.press('Escape');
+    await host.locator('#leaveRoomBtn').click();
+    await host.locator('#confirmAction').click();
+    await expect(guest.locator('#lobby-view')).toBeVisible();
+    await expect(guest.locator('#chat-box')).toBeEmpty();
+    await host.locator('#createRoomBtn').click();
+    await expect(host.locator('#roomPassword')).toBeVisible();
+    await expect(host.locator('#roomPassword')).toHaveAttribute('required', '');
+  } finally { await guest.close(); }
+});
+
 test('password reveal works before any challenge, and exact passwords join across browsers', async ({ browser }) => {
   const hostContext = await browser.newContext();
   const guestContext = await browser.newContext();
@@ -217,6 +266,8 @@ test('Turnstile starts only after valid room details and is followed by a fresh 
     await expect(guest.locator('#joinUsername')).toBeDisabled();
     await host.locator('#leaveRoomBtn').click();
     await host.locator('#confirmAction').click();
+    // Wait for the server's removal broadcast, not just the click that starts closing the room.
+    await expect(guest.locator('.room-card[data-room-id="validation order"]')).toHaveCount(0);
     await guest.evaluate(() => window.__releaseChallenge());
     await expect(guest.locator('#joinForm .form-error')).toHaveText('This room has closed.');
     await expect(guest.locator('#chat-view')).not.toBeVisible();

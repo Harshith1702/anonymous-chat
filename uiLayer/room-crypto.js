@@ -1,4 +1,4 @@
-/* Browser-only keys. The relay receives a join verifier and authenticated ciphertext. */
+/* Private keys are derived locally. Public rooms use a temporary key issued by the server. */
 (function (root, factory) {
   const api = factory();
   if (typeof module === 'object' && module.exports) module.exports = api;
@@ -19,6 +19,14 @@
     if (!globalThis.crypto?.subtle) throw new Error('Encrypted chat requires HTTPS or localhost and a current browser.');
   }
   function createSalt() { ready(); return bytesToBase64(crypto.getRandomValues(new Uint8Array(32))); }
+  async function importPublicRoomKey(value) {
+    ready();
+    const bytes = base64ToBytes(value);
+    if (bytes.length !== 32) throw new Error('Invalid public room key.');
+    try {
+      return await crypto.subtle.importKey('raw', bytes, 'AES-GCM', false, ['encrypt', 'decrypt']);
+    } finally { bytes.fill(0); }
+  }
   async function derive(password, saltValue) {
     ready();
     if (typeof password !== 'string' || password.length < 12 || password.length > 128) throw new Error('Use a room password of 12–128 characters.');
@@ -52,5 +60,5 @@
     if (!text.trim() || text.length > 2000) throw new Error('Invalid decrypted message.');
     return text;
   }
-  return Object.freeze({ createSalt, derive, encrypt, decrypt });
+  return Object.freeze({ createSalt, derive, importPublicRoomKey, encrypt, decrypt });
 });

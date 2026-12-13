@@ -27,7 +27,7 @@
   let joinedSinceConnect = false;
   const outgoing = new Map();
   let roomKey = null;
-  let pendingKey = null;
+  let pendingAccess = null;
   let sessionVersion = 0;
   let incomingChain = Promise.resolve();
   let accessAttempt = 0;
@@ -152,8 +152,9 @@
     card.querySelector('.room-owner').textContent = 'Hosted by ' + room.owner;
     const privacy = card.querySelector('.room-privacy');
     privacy.replaceChildren();
-    if (room.isPrivate) privacy.append(icon('lock'));
-    privacy.append(document.createTextNode(room.isPrivate ? 'Private' : 'Public'));
+    if (room.isPrivate !== false) privacy.append(icon('lock'));
+    privacy.append(document.createTextNode(room.isPrivate === false ? 'Public' : 'Private'));
+    card.setAttribute('aria-description', room.isPrivate === false ? 'Public room, no password' : 'Private room, password required');
     card.querySelector('.room-count').textContent = room.userCount + ' / ' + room.maxUsers + ' people';
     card.querySelector('.room-availability').textContent = full ? 'Full' : 'Join room →';
     card.setAttribute('aria-label', (full ? 'Full room: ' : 'Join room: ') + room.name);
@@ -197,15 +198,31 @@
     $('joinForm').reset();
     $('joinUsername').value = username;
     $('joinDescription').textContent = selectedRoom.name;
-    $('joinPasswordGroup').hidden = false;
-    $('joinPassword').required = true;
+    const isPublic = selectedRoom.isPrivate === false;
+    $('joinPasswordGroup').hidden = isPublic;
+    $('publicJoinHelp').hidden = !isPublic;
+    $('joinPassword').required = !isPublic;
+    $('joinPassword').disabled = isPublic;
     joinDialog.showModal();
     $('joinUsername').focus();
   });
+  function updateAccess() {
+    const isPublic = $('publicRoom').checked;
+    $('passwordGroup').hidden = isPublic;
+    $('publicHelp').hidden = !isPublic;
+    $('roomPassword').required = !isPublic;
+    $('roomPassword').disabled = isPublic;
+    if (isPublic) {
+      $('roomPassword').value = '';
+      concealPassword($('passwordGroup').querySelector('[data-password-toggle]'));
+    }
+  }
+  createDialog.querySelector('.room-access').addEventListener('change', updateAccess);
   function openCreate() {
     if (accessBusy) { notify('The previous room request is still finishing. Please try again shortly.'); return; }
     accessAttempt++;
     $('createForm').reset();
+    updateAccess();
     $('createUsername').value = username;
     createDialog.showModal();
     $('createUsername').focus();
@@ -220,6 +237,7 @@
     accessBusy = true;
     $('createRoomBtn').disabled = true;
     const label = button.textContent;
+    const fields = form.querySelectorAll('input:enabled, .password-toggle');
     button.disabled = true;
     const attempt = accessAttempt;
     const active = () => form.closest('dialog').open && attempt === accessAttempt;
@@ -228,7 +246,7 @@
     form.querySelector('.form-error').textContent = '';
     try {
       const preparing = prepare();
-      form.querySelectorAll('input').forEach(field => { field.disabled = true; });
+      fields.forEach(field => { field.disabled = true; });
       const prepared = await preparing;
       if (!prepared || !active()) return;
       await request('check-' + prepared.type, prepared.data);
@@ -237,17 +255,17 @@
       const turnstileToken = await window.roomAccessCheck(form, prepared.type);
       if (!active()) return;
       button.textContent = prepared.type === 'create-room' ? 'Creating…' : 'Joining…';
-      pendingKey = prepared.key;
+      pendingAccess = prepared;
       await request(prepared.type, { ...prepared.data, turnstileToken });
     }
     catch (error) {
       if (!currentRoom) {
-        pendingKey = null;
+        pendingAccess = null;
         if (error.code === 'REQUEST_TIMEOUT') { socket.disconnect(); socket.connect(); notify('The room request expired. Reconnect and try again.'); }
       }
-      form.querySelector('.form-error').textContent = error.message;
+      if (active()) form.querySelector('.form-error').textContent = error.message;
     }
-    finally { form.querySelectorAll('input').forEach(field => { field.disabled = false; }); form.removeAttribute('aria-busy'); accessBusy = false; button.disabled = false; button.textContent = label; $('createRoomBtn').disabled = !socket.connected; }
+    finally { fields.forEach(field => { field.disabled = false; }); form.removeAttribute('aria-busy'); accessBusy = false; button.disabled = false; button.textContent = label; $('createRoomBtn').disabled = !socket.connected; }
   }
   $('createForm').addEventListener('submit', event => submitRoom(event, async () => {
     const attempt = accessAttempt;
@@ -256,9 +274,12 @@
     const roomName = $('newRoomName').value.trim();
     const maxUsers = Number($('maxUsers').value);
     const salt = RoomCrypto.createSalt();
+    const isPrivate = !$('publicRoom').checked;
+    const data = { roomName, owner: username, maxUsers, version: 1, salt, isPrivate };
+    if (!isPrivate) return { type: 'create-room', data };
     const credentials = await RoomCrypto.derive(password, salt);
     if (!createDialog.open || attempt !== accessAttempt) return;
-    return { type: 'create-room', key: credentials.key, data: { roomName, owner: username, maxUsers, version: 1, salt, verifier: credentials.verifier } };
+    return { type: 'create-room', key: credentials.key, data: { ...data, verifier: credentials.verifier } };
   }));
   $('joinForm').addEventListener('submit', event => submitRoom(event, async () => {
     const attempt = accessAttempt;
@@ -268,15 +289,23 @@
     const { room: target } = await request('room-access-info', { roomId });
     if (!joinDialog.open || attempt !== accessAttempt) return;
     if (target?.encryption?.version !== 1) throw new Error('This room uses an outdated version. Ask the host to create a new room.');
+    if (target.isPrivate !== selectedRoom.isPrivate || target.encryption.salt !== selectedRoom.encryption?.salt) {
+      throw new Error('The room encryption settings changed. Close this dialog and join again.');
+    }
+    const data = { roomId: target.id, username, salt: target.encryption.salt, isPrivate: target.isPrivate };
+    if (target.isPrivate === false) return { type: 'join-room', data };
     const credentials = await RoomCrypto.derive(password, target.encryption.salt);
     if (!joinDialog.open || attempt !== accessAttempt) return;
-    return { type: 'join-room', key: credentials.key, data: { roomId: target.id, username, salt: target.encryption.salt, verifier: credentials.verifier } };
+    return { type: 'join-room', key: credentials.key, data: { ...data, verifier: credentials.verifier } };
   }));
   for (const dialog of [createDialog, joinDialog]) dialog.addEventListener('close', () => {
     $('roomPassword').value = '';
     $('joinPassword').value = '';
     dialog.querySelectorAll('[data-password-toggle]').forEach(concealPassword);
-    if (!currentRoom) { accessAttempt++; pendingKey = null; }
+    const check = dialog.querySelector('.security-check');
+    check.replaceChildren();
+    check.hidden = true;
+    if (!currentRoom) { accessAttempt++; pendingAccess = null; }
   });
   function stopTyping() {
     clearTimeout(typingTimer);
@@ -319,7 +348,7 @@
     try {
       if (!roomKey || message.roomId !== currentRoom?.id || message.sessionVersion !== sessionVersion) throw new Error('This room session has ended.');
       const key = roomKey;
-      if (!entry.envelope) entry.envelope = await RoomCrypto.encrypt(key, message.text, message.roomId, message.senderId, message.clientId);
+      if (!entry.envelope) entry.envelope = await RoomCrypto.encrypt(await key, message.text, message.roomId, message.senderId, message.clientId);
       if (key !== roomKey || message.sessionVersion !== sessionVersion) return;
       await request('chat-message', entry.envelope);
       setDelivery(message.clientId, 'sent');
@@ -365,7 +394,7 @@
     sessionVersion++;
     accessAttempt++;
     roomKey = null;
-    pendingKey = null;
+    pendingAccess = null;
     incomingChain = Promise.resolve();
     input.value = '';
     $('roomPassword').value = '';
@@ -414,9 +443,10 @@
   function updateRoom(room) {
     currentRoom = room;
     $('roomTitle').textContent = room.name;
-    $('roomSubtitle').textContent = room.userCount + ' / ' + room.maxUsers + ' people · Encrypted room';
+    const isPublic = room.isPrivate === false;
+    $('roomSubtitle').textContent = (isPublic ? 'Public' : 'Private') + ' · ' + room.userCount + ' / ' + room.maxUsers + ' people';
     const content = document.createDocumentFragment();
-    for (const [label, value] of [['Host', room.owner], ['Access', 'Password required'], ['Messages', 'Encrypted in your browser'], ['Capacity', room.userCount + ' / ' + room.maxUsers]]) {
+    for (const [label, value] of [['Host', room.owner], ['Access', isPublic ? 'Anyone can join' : 'Password required'], ['Messages', isPublic ? 'Readable by the server' : 'Encrypted in your browser'], ['Capacity', room.userCount + ' / ' + room.maxUsers]]) {
       const row = make('p'); row.append(make('span', 'muted', label), make('span', '', value)); content.append(row);
     }
     content.append(make('h3', '', 'People in this room'));
@@ -494,7 +524,7 @@
     const id = currentRoom.id;
     incomingChain = incomingChain.then(async () => {
       if (version !== sessionVersion || display !== displayVersion || !key) return;
-      const text = await RoomCrypto.decrypt(key, msg, id);
+      const text = await RoomCrypto.decrypt(await key, msg, id);
       if (version === sessionVersion && display === displayVersion && key === roomKey) queueIncoming({ ...msg, text });
     }).catch(() => { if (version === sessionVersion && display === displayVersion) notify('A message could not be verified and was not shown.'); });
   });
@@ -511,15 +541,25 @@
   });
   socket.on('room-changed', room => { rooms.set(room.id, room); upsertCard(room); filterRooms(); });
   socket.on('room-removed', id => { cards.get(id)?.remove(); cards.delete(id); rooms.delete(id); filterRooms(); });
-  socket.on('joined-room', room => {
-    if (!pendingKey || (!createDialog.open && !joinDialog.open)) {
-      socket.emit('leave-room');
-      showLobby();
-      notify('The room could not be unlocked. Please join again.');
-      return;
+  function rejectAccess() {
+    socket.emit('leave-room');
+    showLobby();
+    notify('The room could not be unlocked. Please join again.');
+  }
+  socket.on('joined-room', ({ publicRoomKey, ...room }) => {
+    if (!pendingAccess || (!createDialog.open && !joinDialog.open) ||
+        pendingAccess.data.isPrivate !== room.isPrivate || pendingAccess.data.salt !== room.encryption?.salt) {
+      return rejectAccess();
     }
-    roomKey = pendingKey;
-    pendingKey = null;
+    if (room.isPrivate === false) {
+      // A message can arrive immediately after this frame, while Web Crypto is importing the key.
+      const importing = RoomCrypto.importPublicRoomKey(publicRoomKey);
+      roomKey = importing;
+      importing.catch(() => { if (roomKey === importing) rejectAccess(); });
+    } else {
+      roomKey = pendingAccess.key;
+    }
+    pendingAccess = null;
     sessionVersion++;
     incomingChain = Promise.resolve();
     joinedSinceConnect = true;

@@ -2,7 +2,7 @@
 
 Use the existing room-based product structure: lobby → create/join dialog → conversation.
 
-Every room remains searchable by name, but a shared password is mandatory. Explain the minimum passphrase length beside the create field. Derive encryption keys only on create/join; never delay local message rendering on network confirmation. Clear messages and key references on session end. Room info explains temporary encrypted content and the fact that participants can copy or capture it. Do not promise anonymity, forensic erasure, or audited messenger-level security.
+Every room is searchable by name. Default to Private and require a shared password. Public hides and clears the password field. Explain that anyone can join and the server can read public messages. Explain the minimum passphrase length beside the create field. Derive encryption keys only on create/join; never delay local message rendering on network confirmation. Clear messages and key references on session end. Room info explains temporary encrypted content and the fact that participants can copy or capture it. Do not promise anonymity, forensic erasure, or audited messenger-level security.
 
 The repository's previous interface and desktop screenshot informed this cleanup: retain room names, hosts, access type, and capacity at a glance; keep chat as the primary task. Replace decorative emoji, floating cards, redundant branding, and repeated mobile overrides with a quiet, consistent interface.
 

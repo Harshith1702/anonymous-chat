@@ -74,6 +74,28 @@ test('production room access fails closed without a server secret, before engine
   assert.equal(coordinator.engine.rooms.size, 0);
 });
 
+test('public room verification survives hibernation and never skips production Turnstile', async () => {
+  const host = fakeSocket(), guest = fakeSocket();
+  const ctx = { getWebSockets: () => [host, guest] };
+  const send = (coordinator, socket, type, data) => coordinator.webSocketMessage(socket, JSON.stringify({ type, data, id: 1 }));
+  const gated = new ChatCoordinator(ctx, {});
+  gated.engine.onOpen(host);
+  gated.engine.onOpen(guest);
+  const salt = RoomCrypto.createSalt();
+  const create = { roomName: 'Open', owner: 'Host', maxUsers: 4, isPrivate: false, version: 1, salt };
+  const join = { roomId: 'open', username: 'Guest', isPrivate: false, salt };
+  await send(gated, host, 'create-room', create);
+  assert.match(host.sent.at(-1).data.error, /verification failed/);
+  const local = { TURNSTILE_DISABLED: 'true' };
+  await send(new ChatCoordinator(ctx, local), host, 'create-room', create);
+  const key = host.sent.find(frame => frame.type === 'joined-room').data.publicRoomKey;
+  await send(new ChatCoordinator(ctx, {}), guest, 'join-room', join);
+  assert.match(guest.sent.at(-1).data.error, /verification failed/);
+  assert.equal(JSON.stringify(guest.sent).includes(key), false);
+  await send(new ChatCoordinator(ctx, local), guest, 'join-room', join);
+  assert.equal(guest.sent.find(frame => frame.type === 'joined-room').data.publicRoomKey, key);
+});
+
 test('room directory paginates beyond 101 rooms and searches across all active rooms', async () => {
   const storageMap = new Map();
   const directory = new RoomDirectory({

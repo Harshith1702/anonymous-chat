@@ -33,6 +33,16 @@ test('public routes serve full pages without redirect loops and missing routes r
     expect(response.status()).toBe(status);
     await expect(page).toHaveTitle(title);
     await expect(page.locator('meta[name="description"]')).toHaveAttribute('content', /.+/);
+    const card = await page.locator('meta[property="og:image"]').getAttribute('content');
+    expect(card).toMatch(/^https:\/\/chat\.harshithp\.me\/og-image\.png/);
+    await expect(page.locator('meta[name="twitter:image"]')).toHaveAttribute('content', card);
+    await expect(page.locator('meta[property="og:image:alt"]')).toHaveAttribute('content', /Public and private rooms/);
+    await expect(page.locator('meta[property="og:image:width"]')).toHaveAttribute('content', '1200');
+    await expect(page.locator('meta[property="og:image:height"]')).toHaveAttribute('content', '630');
+    const image = await request.get(new URL(card).pathname + new URL(card).search);
+    expect(image.headers()['content-type']).toContain('image/png');
+    const bytes = await image.body();
+    expect([bytes.readUInt32BE(16), bytes.readUInt32BE(20)]).toEqual([1200, 630]);
     await expect(page.locator('link[rel="canonical"]')).toHaveAttribute('href', /^https:\/\/chat\.harshithp\.me\//);
   }
   for (const path of ['/robots.txt', '/sitemap.xml', '/og-image.png', '/favicon.ico', '/favicon.svg', '/apple-touch-icon.png', '/icon-192.png', '/icon-512.png', '/site.webmanifest']) {

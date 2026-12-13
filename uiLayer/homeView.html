@@ -2,33 +2,38 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="description" content="Join a public chat or create a password-protected room for your group. Temporary rooms with no saved chat history.">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+  <meta name="description" content="Start a public or password-protected chat without signing up. Rooms close when the host leaves. No saved chat history.">
   <link rel="canonical" href="https://chat.harshithp.me/">
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="Open Chat">
-  <meta property="og:title" content="Open Chat | Private and public chat rooms">
-  <meta property="og:description" content="Join a public conversation or share a private room password with your group. No saved chat history.">
+  <meta property="og:title" content="Open Chat | Private and public rooms with no saved history">
+  <meta property="og:description" content="Join a public room or create a private one. No sign-up. When the host leaves, the room closes for everyone.">
   <meta property="og:url" content="https://chat.harshithp.me/">
-  <meta property="og:image" content="https://chat.harshithp.me/og-image.png">
+  <meta property="og:image" content="https://chat.harshithp.me/og-image.png?v=2">
+  <meta property="og:image:type" content="image/png">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
-  <meta property="og:image:alt" content="Open Chat: private, temporary chat rooms. Find your group. Share a password. Start talking.">
+  <meta property="og:image:alt" content="Open Chat. Chat without the history. Public and private rooms. No sign-up.">
   <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="Open Chat | Private and public rooms with no saved history">
+  <meta name="twitter:description" content="Join a public room or create a private one. No sign-up. When the host leaves, the room closes for everyone.">
+  <meta name="twitter:image" content="https://chat.harshithp.me/og-image.png?v=2">
+  <meta name="twitter:image:alt" content="Open Chat. Chat without the history. Public and private rooms. No sign-up.">
   <meta name="theme-color" content="#111213">
   <link rel="icon" href="/favicon.ico" sizes="any">
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="/apple-touch-icon.png">
   <link rel="manifest" href="/site.webmanifest">
   <meta name="color-scheme" content="light dark">
-  <title>Open Chat | Private and public chat rooms</title>
+  <title>Open Chat | Private and public rooms with no saved history</title>
   <script src="/theme.js?v=1"></script>
-  <link rel="stylesheet" href="/design.css?v=13">
+  <link rel="stylesheet" href="/design.css?v=14">
   <script src="/visitor-stats.js?v=1" defer></script>
   <script src="/access-check.js?v=4" defer></script>
   <script src="/ws-client.js?v=2" defer></script>
-  <script src="/room-crypto.js?v=2" defer></script>
-  <script src="/realtime.js?v=16" defer></script>
+  <script src="/room-crypto.js?v=3" defer></script>
+  <script src="/realtime.js?v=17" defer></script>
 </head>
 <body>
   <svg class="svg-defs" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><defs>
@@ -80,8 +85,26 @@
         </nav>
       </header>
       <section class="lobby-heading" aria-labelledby="lobbyTitle">
-        <h1 id="lobbyTitle">Chat rooms</h1>
-        <p class="lobby-subtitle">Join a room or create one for your group.</p>
+        <div class="lobby-intro">
+          <h1 id="lobbyTitle">Chat without <span>the history.</span></h1>
+          <p class="lobby-subtitle">Start a room for a study session or tonight’s plans. No account needed. No saved chat history.</p>
+        </div>
+        <svg class="conversation-art" viewBox="0 0 280 160" aria-hidden="true" fill="none">
+          <g class="first-bubble">
+            <path d="M43 15h102a23 23 0 0 1 23 23v36a23 23 0 0 1-23 23H74l-30 22V97h-1a23 23 0 0 1-23-23V38a23 23 0 0 1 23-23Z" fill="var(--surface)" stroke="currentColor" stroke-width="3"/>
+            <path d="M47 46h90M47 65h43" stroke="currentColor" stroke-width="5"/>
+          </g>
+          <g class="reply-bubble">
+            <path d="M122 62h72v69h-20v19l-25-19h-27a21 21 0 0 1-21-21V83a21 21 0 0 1 21-21Z" fill="currentColor"/>
+            <g fill="var(--bg)"><circle cx="125" cy="96" r="4"/><circle cx="143" cy="96" r="4"/><circle cx="161" cy="96" r="4"/></g>
+            <g fill="currentColor" class="fragments">
+              <path d="M193 62h12v9h-12zm0 9h23v11h-23zm0 11h8v10h-8zm0 10h17v10h-17zm0 10h7v10h-7zm0 10h23v10h-23zm0 10h9v9h-9z"/>
+              <path d="M212 53h8v8h-8zm-4 30h9v8h-9zm6 15h9v9h-9zm-5 30h8v8h-8zm16-57h8v8h-8zm3 42h7v7h-7z" opacity=".75"/>
+              <path d="M234 57h6v6h-6zm-6 31h7v7h-7zm14-9h6v6h-6zm-3 24h5v5h-5zm-13 25h5v5h-5zm29-38h5v5h-5z" opacity=".45"/>
+              <path d="M254 65h4v4h-4zm-4 52h4v4h-4zm18-15h3v3h-3zm-3-24h3v3h-3z" opacity=".25"/>
+            </g>
+          </g>
+        </svg>
       </section>
       <div class="lobby-actions">
         <label class="search-box"><svg aria-hidden="true"><use href="#i-search"/></svg><input type="search" id="searchRooms" placeholder="Search rooms" aria-label="Search rooms" maxlength="30"></label>
@@ -89,9 +112,20 @@
       </div>
       <div class="section-heading"><h2>Available rooms</h2><span id="roomCount" class="muted" aria-live="polite">Connecting…</span></div>
       <div class="rooms-grid" id="roomsList"></div>
-      <div id="roomsEmpty" class="empty-state"><svg aria-hidden="true"><use href="#i-chat"/></svg><h3 id="emptyTitle">Connecting to Open Chat</h3><p id="emptyText">Your rooms will appear here in a moment.</p><button id="emptyCreateBtn" class="btn-secondary" hidden>Create the first room</button></div>
-      <p class="lobby-note">Anyone can join a public room. Private rooms require a password.</p>
-      <footer class="site-footer"><a href="/privacy">Privacy policy</a><span>No saved chat history.</span></footer>
+      <div id="roomsEmpty" class="empty-state" role="status"><svg aria-hidden="true"><use href="#i-chat"/></svg><h3 id="emptyTitle">Connecting to Open Chat</h3><p id="emptyText">Your rooms will appear here in a moment.</p></div>
+      <section class="room-guide" aria-label="How temporary rooms work">
+        <div class="session-note">
+          <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 1 9 9M12 7v5l3 2M3.6 15.4l.1.2M5.7 18.4l.2.2M8.6 20.3l.2.1"/></svg>
+          <div><h2>What happens when I leave?</h2>
+          <p>Leaving clears the chat from your tab. When the host leaves, the room closes for everyone. Open Chat doesn’t save a transcript.</p></div>
+        </div>
+        <div class="room-questions">
+          <details><summary>Who can join a room?</summary><p>Anyone can find a room by name. Public rooms are open to everyone. Private rooms require the host’s password.</p></details>
+          <details><summary>Can someone see earlier messages?</summary><p>People only see messages sent after they join. Anyone in the room can still copy messages or take screenshots.</p></details>
+          <details><summary>What does Open Chat keep?</summary><p>This tab shows up to 300 recent messages while you’re connected. We remember your theme and use a cookie and a separate visitor counter. <a href="/privacy">Read the privacy policy</a>.</p></details>
+        </div>
+      </section>
+      <footer class="site-footer"><a href="/privacy">Privacy policy</a><span>Open Chat</span></footer>
       <noscript><p class="form-error">JavaScript is required to encrypt messages and connect to chat rooms.</p></noscript>
     </div>
   </main>
@@ -114,7 +148,7 @@
     <p id="typingIndicator" class="typing-indicator" aria-live="polite"></p>
     <form id="messageForm" class="input-bar">
       <button type="button" id="emojiBtn" class="icon-btn" aria-label="Insert emoji" title="Insert emoji"><svg><use href="#i-smile"/></svg></button>
-      <label class="sr-only" for="message-input">Message</label><input id="message-input" placeholder="Type a message…" maxlength="2000" autocomplete="off" disabled>
+      <label class="sr-only" for="message-input">Message</label><input id="message-input" enterkeyhint="send" placeholder="Type a message…" maxlength="2000" autocomplete="off" disabled>
       <button id="send-btn" class="btn-primary icon-btn" aria-label="Send message" title="Send message" disabled><svg><use href="#i-send"/></svg></button>
     </form>
     </div>
@@ -134,7 +168,7 @@
         <label><input type="radio" name="access" value="public" id="publicRoom" aria-describedby="publicHelp">Public</label>
       </fieldset>
       <p id="publicHelp" class="form-note" hidden>Anyone can join without a password. The server can read public messages.</p>
-      <div id="passwordGroup"><label for="roomPassword">Room password</label><div class="password-field"><input type="password" id="roomPassword" minlength="12" maxlength="128" autocomplete="off" autocapitalize="off" spellcheck="false" required aria-describedby="passwordHelp"><button type="button" class="btn-secondary password-toggle" data-password-toggle="roomPassword" aria-controls="roomPassword" aria-label="Show room password" aria-pressed="false">Show</button></div><p id="passwordHelp" class="form-note">Use a unique passphrase of at least 12 characters. Passwords are case-sensitive; spaces count.</p></div>
+      <div id="passwordGroup"><label for="roomPassword">Room password</label><div class="password-field"><input type="password" id="roomPassword" minlength="6" maxlength="128" autocomplete="off" autocapitalize="off" spellcheck="false" required aria-describedby="passwordHelp"><button type="button" class="btn-secondary password-toggle" data-password-toggle="roomPassword" aria-controls="roomPassword" aria-label="Show room password" aria-pressed="false">Show</button></div><p id="passwordHelp" class="form-note">Use at least 6 characters. A longer, unique passphrase is harder to guess. Spaces count.</p></div>
       <div class="security-check" hidden aria-label="Cloudflare security verification"></div>
       <p class="form-error" role="alert"></p>
       <p class="form-note">You're the host. Leaving will close this room for everyone.</p>
@@ -147,7 +181,7 @@
       <p id="joinDescription" class="dialog-description"></p>
       <p id="publicJoinHelp" class="form-note" hidden>Anyone can join this public room. The server can read public messages.</p>
       <label for="joinUsername">Your name</label><input id="joinUsername" minlength="2" maxlength="20" autocomplete="nickname" required>
-      <div id="joinPasswordGroup"><label for="joinPassword">Room password</label><div class="password-field"><input type="password" id="joinPassword" minlength="12" maxlength="128" autocomplete="off" autocapitalize="off" spellcheck="false" required aria-describedby="joinPasswordHelp"><button type="button" class="btn-secondary password-toggle" data-password-toggle="joinPassword" aria-controls="joinPassword" aria-label="Show room password" aria-pressed="false">Show</button></div><p id="joinPasswordHelp" class="form-note">Use the exact password set by the host. Passwords are case-sensitive; spaces count.</p></div>
+      <div id="joinPasswordGroup"><label for="joinPassword">Room password</label><div class="password-field"><input type="password" id="joinPassword" minlength="6" maxlength="128" autocomplete="off" autocapitalize="off" spellcheck="false" required aria-describedby="joinPasswordHelp"><button type="button" class="btn-secondary password-toggle" data-password-toggle="joinPassword" aria-controls="joinPassword" aria-label="Show room password" aria-pressed="false">Show</button></div><p id="joinPasswordHelp" class="form-note">Enter the host’s password exactly, including spaces and capital letters.</p></div>
       <div class="security-check" hidden aria-label="Cloudflare security verification"></div>
       <p class="form-error" role="alert"></p><button id="confirmJoinRoom" class="btn-primary form-submit">Join room</button>
     </form>

@@ -4,7 +4,7 @@ const RoomCrypto = require('../uiLayer/room-crypto');
 const { randomUUID } = require('node:crypto');
 const testPassword = 'correct horse room test';
 
-function connectHostWs(url = 'ws://127.0.0.1:4175/ws') {
+function connectHostWs(url) {
   const ws = new WebSocket(url);
   const pending = new Map();
   let nextId = 1;
@@ -324,7 +324,7 @@ test('search preserves cards and long sessions keep only 300 rendered messages',
     });
   });
   await ready(page);
-  const host = connectHostWs('ws://127.0.0.1:4175/ws?room=' + encodeURIComponent('performance room'));
+  const host = connectHostWs(page.url().replace(/^http/, 'ws') + 'ws?room=' + encodeURIComponent('performance room'));
   try {
     await host.ready;
     const salt = RoomCrypto.createSalt();
@@ -383,6 +383,33 @@ test('search preserves cards and long sessions keep only 300 rendered messages',
   } finally {
     host.disconnect();
   }
+});
+
+test('private rooms reject five characters and allow six on create and join', async ({ page, browser }) => {
+  const guest = await browser.newPage();
+  try {
+    await ready(page);
+    await ready(guest);
+    const name = 'Six ' + Date.now().toString(36);
+    await page.locator('#createRoomBtn').click();
+    await page.locator('#createUsername').fill('Host');
+    await page.locator('#newRoomName').fill(name);
+    for (const [tab, field, submit] of [[page, '#roomPassword', '#confirmCreateRoom'], [guest, '#joinPassword', '#confirmJoinRoom']]) {
+      if (tab === guest) {
+        await guest.getByRole('button', { name: 'Join room: ' + name, exact: true }).click();
+        await guest.locator('#joinUsername').fill('Guest');
+      }
+      const password = tab.locator(field);
+      await password.fill('abcde');
+      expect(await password.evaluate(el => el.validity.tooShort)).toBe(true);
+      await password.fill('abcde6');
+      await tab.locator(submit).click();
+      await expect(tab.locator('#chat-view')).toBeVisible({ timeout: 12000 });
+    }
+    await guest.locator('#message-input').fill('Joined with six');
+    await guest.locator('#send-btn').click();
+    await expect(page.locator('.message')).toContainText('Joined with six');
+  } finally { await guest.close(); }
 });
 
 test('reconnection returns safely to the lobby', async ({ page, context }) => {

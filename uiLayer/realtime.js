@@ -173,8 +173,7 @@
       : visible + (visible === 1 ? ' room' : ' rooms');
     $('roomsEmpty').hidden = visible > 0;
     $('emptyTitle').textContent = !socket.connected ? 'Reconnecting…' : query ? 'No matching rooms' : 'No rooms yet';
-    $('emptyText').textContent = !socket.connected ? 'Waiting for a connection to Open Chat.' : query ? 'Try a different room name.' : 'Create a room to start chatting.';
-    $('emptyCreateBtn').hidden = !socket.connected || !!query;
+    $('emptyText').textContent = !socket.connected ? 'Waiting for a connection to Open Chat.' : query ? 'Try a different room name.' : 'Create a room and share its name.';
   }
   $('searchRooms').addEventListener('input', () => {
     filterRooms();
@@ -228,7 +227,6 @@
     $('createUsername').focus();
   }
   $('createRoomBtn').addEventListener('click', openCreate);
-  $('emptyCreateBtn').addEventListener('click', openCreate);
   async function submitRoom(event, prepare) {
     event.preventDefault();
     const form = event.currentTarget;
@@ -467,6 +465,33 @@
     else if ($('infoPanel').open) $('infoPanel').close();
   });
   const scrollBottom = () => { scroller.scrollTop = scroller.scrollHeight; $('newMessages').hidden = true; };
+  // The keyboard can resize or pan the visual viewport without changing the layout viewport.
+  // Leave pinch zoom to the browser, and keep the latest message visible only for readers at the end.
+  const viewport = window.visualViewport;
+  let viewportFrame = 0;
+  function fitChat() {
+    viewportFrame = 0;
+    if (chatView.hidden) return;
+    const atEnd = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 80;
+    if (viewport && Math.abs(viewport.scale - 1) < 0.01 && viewport.height > 0) {
+      chatView.style.setProperty('--chat-height', Math.round(viewport.height) + 'px');
+      chatView.style.setProperty('--chat-top', Math.max(0, Math.round(viewport.offsetTop)) + 'px');
+      chatView.classList.toggle('compact', viewport.height < 440);
+    } else {
+      chatView.style.removeProperty('--chat-height');
+      chatView.style.removeProperty('--chat-top');
+      chatView.classList.remove('compact');
+    }
+    if (atEnd) scrollBottom();
+  }
+  function scheduleFit() {
+    if (!chatView.hidden && !viewportFrame) viewportFrame = requestAnimationFrame(fitChat);
+  }
+  viewport?.addEventListener('resize', scheduleFit);
+  viewport?.addEventListener('scroll', scheduleFit);
+  window.addEventListener('resize', scheduleFit);
+  input.addEventListener('focus', scheduleFit);
+  input.addEventListener('blur', scheduleFit);
   $('newMessages').addEventListener('click', scrollBottom);
   scroller.addEventListener('scroll', () => { if (scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 80) $('newMessages').hidden = true; }, { passive: true });
   function flushMessages() {
@@ -571,7 +596,8 @@
     lobby.hidden = true; chatView.hidden = false;
     input.disabled = false;
     input.value = '';
-    input.focus();
+    fitChat();
+    input.focus({ preventScroll: true });
   });
   socket.on('room-updated', room => { if (room.id === currentRoom?.id) updateRoom(room); });
   socket.on('typing-users', users => {

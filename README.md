@@ -26,22 +26,23 @@ A temporary group chat built with **Cloudflare Workers**, **Durable Objects**, a
 - Create custom chat rooms with unique names
 - Browse all available rooms before joining
 - Switch rooms without reloading the page
-- Rooms are temporary and exist only while users are active (no database required)
+- Rooms last for the host’s active session
 - Rooms are automatically deleted when the last user leaves or when the room creator exits
 
 ### Public and private rooms
-- Private rooms (the default) require a shared password of 12–128 characters
+- When you leave, your tab clears the conversation. When the host leaves, the room closes for everyone. People who join later see only new messages.
+- Private rooms (the default) require a shared password of 6–128 characters
 - Room names and hosts are discoverable; message content is encrypted
 - Private room passwords and message keys stay in members' browsers
 - Public rooms need no password. The server issues their key to each admitted member and can read public messages.
-- No database, saved chat history, or history replay to new members
+- The server relays messages without saving transcripts or replaying them to newcomers
 
 ### Room Management
 - Room creator becomes the owner with special privileges
 - Owner name displayed in room listings
 - Set maximum user limits per room (2-100 users)
 - Visual occupancy indicators (e.g., `3 / 10`)
-- System-wide limit of 101 rooms to prevent overload
+- The lobby lists up to 50 rooms at a time and supports name search
 
 ### User Experience
 - Unique usernames required within each room
@@ -175,9 +176,13 @@ Production room creation and joining require Cloudflare Turnstile tokens validat
 
 On submit, the browser derives private room credentials locally and performs a rate-limited, read-only room preflight. Invalid room details, wrong passwords, duplicate usernames, and full rooms are reported before Turnstile appears. A successful preflight grants no membership or message access. After the challenge, the final create/join request validates the details again against the current room state before granting access. Plaintext passwords never leave the browser.
 
-Private room creation requires a password of at least 12 characters. Passwords can be revealed locally and are hidden and cleared when the dialog closes. Joining snapshots the entered text before locking the form, fetches the room's current public encryption settings, and binds validation to that salt. A changed room instance reports changed encryption settings instead of a misleading password error. Case and spaces remain significant; no password is trimmed or silently changed.
+Private room creation requires a password of at least 6 characters. Passwords can be revealed locally and are hidden and cleared when the dialog closes. Joining snapshots the entered text before locking the form, fetches the room's current public encryption settings, and binds validation to that salt. A changed room instance reports changed encryption settings instead of a misleading password error. Case and spaces remain significant; no password is trimmed or silently changed.
 
 The public site includes `/privacy`, a real HTTP 404 page, canonical and Open Graph metadata, a 1200×630 social image, favicon assets, `robots.txt`, and `sitemap.xml`. Room names, users, and conversations are never inserted into page metadata or the sitemap. The privacy page describes infrastructure processing separately from encrypted message content. Web Analytics configuration is documented there when enabled.
+
+Run `node scripts/render-share-card.cjs` to regenerate the social image from the lobby artwork. The script uses Playwright Chromium. When the image changes, update its version in the Open Graph and X tags on all three pages.
+
+Set `TEST_BROWSER` to `chromium`, `firefox`, or `webkit` to run the UI suite with a different engine. The mobile tests replay viewport changes for keyboard opening, panning, dismissal, and zoom. A physical phone is still needed to check its native keyboard behavior.
 
 The header shows live connected chat tabs and an approximate all-time browser count from the counter's launch. A first-party HttpOnly cookie holds a random visitor identifier, renewed for one year. A separate `SiteMetrics` Durable Object persists only identifier hashes and the aggregate total, independently of chat rooms. It receives no IP addresses, room data, or message data. Cookie clearing, expiry, and different browsers can increase this estimate. Local Node metrics reset on restart; production totals survive deployments. External Web Analytics remains optional and separate from this first-party counter.
 
@@ -217,10 +222,10 @@ This project demonstrates proficiency in:
 - Browser-side encryption and server-side join-verifier validation
 - Basic input validation to prevent malformed data
 - Controlled room limits to avoid server overload
-- No persistent storage (reduces attack surface)
+- No persistent chat transcripts
 - Native WebSocket `/ws` origin and host checks (`ALLOWED_ORIGINS`)
 
-Messages, drafts, queues, and room-key references are cleared on leaving, disconnect, host closure, and page exit. Only the theme preference is saved in browser storage. Room metadata is removed when the host leaves or the server restarts.
+Messages, drafts, queues, and room-key references are cleared on leaving, disconnect, host closure, and page exit. The browser stores a theme preference and a visitor cookie. Active room metadata can survive Worker hibernation. The visitor counter stores a separate hash of the cookie identifier.
 
 Room members can still copy, screenshot, or record what they read. Weak passwords can be guessed; this shared-password design has no forward secrecy or individual identity verification. A malicious deployment can change the browser code. Read [SECURITY.md](SECURITY.md) for the protocol, retention details, and threat-model limits. This is not an independently audited Signal/WhatsApp protocol implementation.
 
@@ -235,7 +240,7 @@ Room members can still copy, screenshot, or record what they read. Weak password
 - **Enhanced Room Discovery**: Search filters, sorting by activity, and room categories
 - **Multi-Shard Rooms**: Route individual rooms to per-room Durable Objects while keeping lobby summaries coordinated
 
-> **Design note**: This project intentionally avoids persistent databases and user authentication. Rooms exist only while users are active, and all data disappears on disconnect.
+> **Design note**: Chat requires no account. Disconnecting clears your local chat session. The theme, visitor counter and temporary abuse-prevention records have separate lifetimes.
 
 ---
 

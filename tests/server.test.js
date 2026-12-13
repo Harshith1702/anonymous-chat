@@ -385,7 +385,8 @@ test('Web Crypto authenticates message data and uses non-exportable room keys', 
   const bytes = Buffer.from(message.ciphertext, 'base64');
   bytes[0] ^= 1;
   await assert.rejects(() => RoomCrypto.decrypt(b.key, { ...message, ciphertext: bytes.toString('base64') }, 'room'));
-  await assert.rejects(() => RoomCrypto.derive('short', salt));
+  await assert.rejects(() => RoomCrypto.derive('short', salt), /6–128/);
+  assert.equal((await RoomCrypto.derive('six-ok', salt)).key.extractable, false);
 });
 
 test('unrelated and opaque browser origins cannot connect through either HTTP or WebSocket', async t => {

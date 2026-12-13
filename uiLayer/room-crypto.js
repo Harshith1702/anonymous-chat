@@ -29,7 +29,7 @@
   }
   async function derive(password, saltValue) {
     ready();
-    if (typeof password !== 'string' || password.length < 12 || password.length > 128) throw new Error('Use a room password of 12–128 characters.');
+    if (typeof password !== 'string' || password.length < 6 || password.length > 128) throw new Error('Use a room password of 6–128 characters.');
     const salt = base64ToBytes(saltValue);
     if (salt.length !== 32) throw new Error('Invalid room encryption settings. Refresh and try again.');
     const material = await crypto.subtle.importKey('raw', encoder.encode(password), 'PBKDF2', false, ['deriveBits']);

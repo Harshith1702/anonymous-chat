@@ -227,7 +227,7 @@ test('password reveal works before any challenge, and exact passwords join acros
   } finally { await hostContext.close(); await guestContext.close(); }
 });
 
-test('Turnstile starts only after valid room details and is followed by a fresh room check', async ({ browser }) => {
+test('only valid room details consume a Turnstile token and final admission rechecks the room', async ({ browser }) => {
   const hostContext = await browser.newContext();
   const guestContext = await browser.newContext();
   const host = await hostContext.newPage();
@@ -592,6 +592,18 @@ test('clearing cancels pending decryption so old content cannot reappear', async
 });
 
 test('cancelled room requests cannot overwrite a later room key', async ({ page }) => {
+  // In the sharded Worker, returning from the cancelled room opens a new lobby socket.
+  let lobbyConnections = 0;
+  await page.routeWebSocket('**/ws', client => {
+    const server = client.connectToServer();
+    if (++lobbyConnections === 2) {
+      const ready = new Promise(resolve => setTimeout(resolve, 900));
+      server.onMessage(async message => {
+        await ready;
+        client.send(message);
+      });
+    }
+  });
   await probeSocket(page);
   await ready(page);
   await page.evaluate(() => {

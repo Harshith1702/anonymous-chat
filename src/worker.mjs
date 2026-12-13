@@ -574,7 +574,7 @@ export class ChatCoordinator {
           // environment opts out, explicitly, with TURNSTILE_DISABLED=true.
           if (this.env.TURNSTILE_DISABLED !== 'true' && !await verifyTurnstile(
             frame.data?.turnstileToken, this.env.TURNSTILE_SECRET_KEY,
-            this.env.TURNSTILE_HOSTNAME, frame.type
+            this.env.TURNSTILE_HOSTNAME, frame.type, fetch, fields.verificationBudgetMs
           )) return deny();
           if (!this.ctx.getWebSockets().includes(ws)) return;
           if (frame.type === 'join-room') {
@@ -584,7 +584,8 @@ export class ChatCoordinator {
               return this.engine.sendFrame(ws, 'ack', { error: PASSWORD_ERROR }, frame.id);
             }
           }
-          if (frame.data && typeof frame.data === 'object') delete frame.data.turnstileToken;
+          delete fields.turnstileToken;
+          delete fields.verificationBudgetMs;
           message = JSON.stringify(frame);
         } finally { this.verifying.delete(ws); }
       }

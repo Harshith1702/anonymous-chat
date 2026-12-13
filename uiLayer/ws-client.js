@@ -45,6 +45,16 @@
       }, delay);
     }
 
+    function returnToLobby() {
+      if (manualClose) return;
+      // The room socket is gone. A new preflight must wait for the lobby welcome.
+      socket.connected = false;
+      trigger('lobby-connection', false);
+      openSocket('/ws', { silent: true })
+        .then(() => trigger('lobby-connection', true))
+        .catch(() => scheduleReconnect());
+    }
+
     function openSocket(path = '/ws', { silent = false, keepExisting = false } = {}) {
       const protocol = location.protocol === 'https:' ? 'wss://' : 'ws://';
       const current = new WebSocket(protocol + location.host + path);
@@ -89,7 +99,7 @@
           if (frame.type === 'room-deleted' && sharded && inRoom) {
             inRoom = false;
             closeRaw(current, 'Room deleted');
-            if (!manualClose) openSocket('/ws', { silent: true }).catch(() => scheduleReconnect());
+            returnToLobby();
           }
         });
 
@@ -171,7 +181,7 @@
             if (err || result?.error) {
               inRoom = false;
               closeRaw(ws, 'Room access failed');
-              if (!manualClose) openSocket('/ws', { silent: true }).catch(() => scheduleReconnect());
+              returnToLobby();
             } else {
               inRoom = true;
             }
@@ -198,7 +208,7 @@
           const finishLeave = (err, result) => {
             inRoom = false;
             closeRaw(roomWs, 'Left room');
-            if (!manualClose) openSocket('/ws', { silent: true }).catch(() => scheduleReconnect());
+            returnToLobby();
             callback?.(err, result);
           };
           if (!callback) {

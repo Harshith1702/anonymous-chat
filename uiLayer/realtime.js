@@ -203,6 +203,7 @@
     $('joinPassword').required = !isPublic;
     $('joinPassword').disabled = isPublic;
     joinDialog.showModal();
+    window.prepareRoomAccess($('joinForm'), 'join-room');
     $('joinUsername').focus();
   });
   function updateAccess() {
@@ -224,6 +225,7 @@
     updateAccess();
     $('createUsername').value = username;
     createDialog.showModal();
+    window.prepareRoomAccess($('createForm'), 'create-room');
     $('createUsername').focus();
   }
   $('createRoomBtn').addEventListener('click', openCreate);
@@ -232,6 +234,7 @@
     const form = event.currentTarget;
     const button = form.querySelector('.form-submit');
     if (button.disabled || accessBusy) return;
+    const submittedAt = performance.now();
     accessBusy = true;
     $('createRoomBtn').disabled = true;
     const label = button.textContent;
@@ -250,11 +253,13 @@
       await request('check-' + prepared.type, prepared.data);
       if (!active()) return;
       button.textContent = 'Verifying…';
-      const turnstileToken = await window.roomAccessCheck(form, prepared.type);
+      const checkStarted = performance.now();
+      const turnstileToken = await window.roomAccessCheck(form, prepared.type, submittedAt);
+      const verificationBudgetMs = Math.max(1, 3000 - Math.ceil(performance.now() - checkStarted));
       if (!active()) return;
       button.textContent = prepared.type === 'create-room' ? 'Creating…' : 'Joining…';
       pendingAccess = prepared;
-      await request(prepared.type, { ...prepared.data, turnstileToken });
+      await request(prepared.type, { ...prepared.data, turnstileToken, verificationBudgetMs });
     }
     catch (error) {
       if (!currentRoom) {
@@ -281,15 +286,12 @@
   }));
   $('joinForm').addEventListener('submit', event => submitRoom(event, async () => {
     const attempt = accessAttempt;
-    const roomId = selectedRoom?.id;
+    // Discovery includes the salt. Both preflight and final admission check it against the live room.
+    const target = selectedRoom;
     const password = $('joinPassword').value;
     username = $('joinUsername').value.trim();
-    const { room: target } = await request('room-access-info', { roomId });
-    if (!joinDialog.open || attempt !== accessAttempt) return;
     if (target?.encryption?.version !== 1) throw new Error('This room uses an outdated version. Ask the host to create a new room.');
-    if (target.isPrivate !== selectedRoom.isPrivate || target.encryption.salt !== selectedRoom.encryption?.salt) {
-      throw new Error('The room encryption settings changed. Close this dialog and join again.');
-    }
+    if (!target.encryption.salt) throw new Error('Refresh the room list and join again.');
     const data = { roomId: target.id, username, salt: target.encryption.salt, isPrivate: target.isPrivate };
     if (target.isPrivate === false) return { type: 'join-room', data };
     const credentials = await RoomCrypto.derive(password, target.encryption.salt);
@@ -615,6 +617,7 @@
     for (const [id, card] of cards) card.disabled = !connected || rooms.get(id).userCount >= rooms.get(id).maxUsers;
     filterRooms();
   }
+  socket.on('lobby-connection', connectionState);
   socket.on('connect', () => {
     if (joinedSinceConnect) { showLobby(); notify('Reconnected. Join a room to continue; messages are not saved.'); }
     joinedSinceConnect = false;

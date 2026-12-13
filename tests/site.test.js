@@ -63,6 +63,19 @@ test('Turnstile fails closed for missing, forged, expired, wrong-host and wrong-
   assert.equal(await verifyTurnstile('token', 'secret', 'host', 'action', async () => { throw Error('offline'); }), false);
 });
 
+test('Siteverify accepts a shorter remaining budget and caps the deadline at three seconds', async t => {
+  const timeouts = [];
+  t.mock.method(AbortSignal, 'timeout', ms => {
+    timeouts.push(ms);
+    return new AbortController().signal;
+  });
+  const verify = async () => Response.json({ success: true, hostname: 'host', action: 'join-room' });
+  for (const budget of [undefined, 650, 9000, -1, 'bad']) {
+    assert.equal(await verifyTurnstile('token', 'secret', 'host', 'join-room', verify, budget), true);
+  }
+  assert.deepEqual(timeouts, [3000, 650, 3000, 1, 3000]);
+});
+
 test('production room access fails closed without a server secret, before engine membership changes', async () => {
   const ws = { attachment: null, sent: [], serializeAttachment(x) { this.attachment = x; }, deserializeAttachment() { return this.attachment; }, send(x) { this.sent.push(JSON.parse(x)); } };
   const coordinator = new ChatCoordinator({ getWebSockets: () => [ws] }, { TURNSTILE_SITE_KEY: 'configured', TURNSTILE_HOSTNAME: 'chat.harshithp.me' });

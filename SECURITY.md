@@ -53,7 +53,9 @@ Regression tests cover these boundaries, rejected malformed/oversized packets, c
 
 ## Access verification and loading
 
-Room details and any private room credentials are checked by a rate-limited, read-only preflight before the browser renders Turnstile. Successful preflight grants no room membership or message access. The final create/join operation requires a server-verified Turnstile token with the expected hostname and action, and repeats the room validation. A missing production secret fails closed. The application allows 12 seconds for the final response, including an 8-second server verification deadline. Script loading and interactive challenges have bounded deadlines and retry/cancellation cleanup. No challenge is required for individual messages.
+Turnstile starts when a create or join dialog opens. Its action-specific token stays in memory until first use, dialog close or four minutes after issuance. A rate-limited, read-only preflight validates room details and any private room credentials without consuming the token or granting membership. The final operation repeats validation and requires a server-verified token with the expected hostname and action. Missing secrets and verification failures deny admission.
+
+The browser waits for a pending widget only until 2.5 seconds after submit. A late challenge can complete in the open dialog but requires a new submission. The Worker caps Siteverify at three seconds, reduced by the client's reported widget wait. Clients cannot extend this limit. The separate room response timeout is 12 seconds. No challenge is required for individual messages.
 
 Per-connection limits and Turnstile do not replace infrastructure-level connection, distributed guessing, or denial-of-service protections. This shared-password design is not a PAKE and has not received an independent cryptographic audit.
 
